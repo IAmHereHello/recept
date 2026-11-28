@@ -1,7 +1,40 @@
 import sqlite3
+from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 DB_PATH = Path(__file__).parent.parent / "receptapp.db"
+
+
+def backup_db(conn: sqlite3.Connection, reason: str) -> Optional[Path]:
+    """Copy the whole database to backups/ before a migration touches it.
+
+    Uses SQLite's online backup API (safe while the file is open), writes next
+    to the DB as backups/receptapp-<timestamp>-<reason>.db, and returns the
+    path. Does nothing for a brand-new empty database (nothing to lose).
+    Backups are never deleted automatically.
+    """
+    has_tables = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1"
+    ).fetchone()
+    if not has_tables:
+        return None
+    backup_dir = Path(DB_PATH).parent / "backups"
+    backup_dir.mkdir(exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dest_path = backup_dir / f"receptapp-{stamp}-{reason}.db"
+    dest = sqlite3.connect(dest_path)
+    try:
+        conn.backup(dest)
+    finally:
+        dest.close()
+    return dest_path
+
+
+def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone() is not None
 
 
 def get_db():
@@ -22,6 +55,12 @@ def get_db():
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
+
+    # Weight tracker tables are new; back up an existing database once, right
+    # before they are first created, so the upgrade can always be undone.
+    if not _table_exists(conn, "weight_measurements"):
+        backup_db(conn, "voor-gewichtstracker")
+
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS recipes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -269,6 +308,39 @@ def init_db():
     # shown until someone has actually cooked and photographed the dish.
     if "image_path" not in cols:
         conn.execute("ALTER TABLE recipes ADD COLUMN image_path TEXT")
+
+    # Weight tracker (Gewicht page). Only new tables, no existing data touched.
+    # One profile row per person, seeded once; kcal_target is meant to be set
+    # by an external Claude skill via PUT /weight/profiles/{person}/kcal-target.
+    # One measurement per person per week, where a week runs Sunday..Saturday;
+    # week_start (that Sunday) is stored so the UNIQUE constraint enforces it.
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS weight_profiles (
+            person TEXT PRIMARY KEY CHECK(person IN ('michael','rachel')),
+            height_cm INTEGER,
+            birth_year INTEGER,
+            sex TEXT CHECK(sex IN ('man','vrouw')),
+            activity_level TEXT CHECK(activity_level IN ('zittend','licht_actief','matig_actief','zeer_actief')),
+            goal_weight_kg REAL,
+            kcal_target INTEGER,
+            kcal_target_note TEXT,
+            kcal_target_updated_at TEXT,
+            updated_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS weight_measurements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            person TEXT NOT NULL CHECK(person IN ('michael','rachel')),
+            measured_on TEXT NOT NULL,
+            week_start TEXT NOT NULL,
+            weight_kg REAL NOT NULL CHECK(weight_kg >= 30 AND weight_kg <= 300),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(person, week_start)
+        );
+
+        INSERT OR IGNORE INTO weight_profiles (person) VALUES ('michael'), ('rachel');
+    """)
 
     conn.commit()
     conn.close()

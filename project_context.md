@@ -52,7 +52,8 @@ ReceptApp/
 │           ├── sessions.py      # Cook sessions, ratings, photo uploads
 │           ├── planner.py       # Weekly meal plan, suggestions, grocery list
 │           ├── import_recipe.py # AI-powered URL → recipe import
-│           └── freezer.py       # Freezer inventory (THT tracking, consume, expiry)
+│           ├── freezer.py       # Freezer inventory (THT tracking, consume, expiry)
+│           └── weight.py        # Weight tracker (profiles, weekly weigh-ins, stats, kcal target)
 └── frontend/
     ├── vite.config.js
     ├── vitest.config.js
@@ -80,6 +81,7 @@ ReceptApp/
             ├── CookingMode.jsx  # Guided step-by-step cooking flow (wake lock, timers, finish+photo)
             ├── Planner.jsx      # Weekly planner, side dishes, past-day handling, grocery list modal
             ├── Vriezer.jsx      # Freezer inventory (THT color-coding, consume/edit/delete, manual add)
+            ├── Gewicht.jsx      # Weight tracker: weigh-in, SVG chart + trend line, profiles, "nog niet gewogen" signal
             └── Settings.jsx     # Identity picker + app version + update check
 ```
 
@@ -112,6 +114,11 @@ meal_plan_sides  — id, week_start, day (mon–sun), recipe_id
 freezer_items    — id, recipe_id (CASCADE), cook_session_id (nullable, SET NULL), portions_total,
                    portions_remaining, frozen_at, expires_at (both bare ISO dates), added_by
                    (michael|rachel, nullable), created_at
+weight_profiles  — person PK (michael|rachel, both seeded), height_cm, birth_year, sex (man|vrouw),
+                   activity_level (zittend|licht_actief|matig_actief|zeer_actief), goal_weight_kg,
+                   kcal_target, kcal_target_note, kcal_target_updated_at, updated_at (all nullable)
+weight_measurements — id, person, measured_on (ISO date), week_start (the Sunday of that week),
+                   weight_kg (CHECK 30..300), created_at, updated_at; UNIQUE(person, week_start)
 ```
 
 Note: `ratings.stars` is still declared `INTEGER` in SQLite but stores half-star values fine —
@@ -159,6 +166,12 @@ migration was needed; validation (must be a multiple of 0.5) happens in `RatingI
 | GET    | /print/status                 | `{enabled, printer}`: whether direct Pi printing is configured (`PRINTER_NAME`) |
 | POST   | /recipes/{id}/print           | Print a recipe on the Pi's printer, no dialog (503 if no printer set up, 502 on render/CUPS failure) |
 | GET    | /dashboard/status             | Read-only snapshot for external polling (active cook + today's planned meal), no auth |
+| GET    | /weight/overview              | Weight tracker: per person profile, all measurements, stats (start/current/goal/to-go/4-week pace/8-week trend), `weighed_this_week`. Also read weekly by an external Claude skill |
+| PUT    | /weight/profiles/{person}     | Update a profile (full replace of the editable fields) |
+| PUT    | /weight/profiles/{person}/kcal-target | Set `kcal_target` (+ optional `note`), stamps `kcal_target_updated_at`; meant for the Claude skill |
+| POST   | /weight/measurements/{person} | Add a weigh-in (`measured_on` default today, no future dates); 409 + `detail.existing` if that Sun..Sat week already has one, resend with `overwrite: true` to replace it |
+| PUT    | /weight/measurements/{id}     | Correct a weigh-in (same 409/`overwrite` rule if the new date lands in another filled week) |
+| DELETE | /weight/measurements/{id}     | Delete a weigh-in |
 | GET    | /health                       | Health check + running git short-hash (`version`) |
 
 ---
@@ -208,6 +221,8 @@ Covers `ReviewGate`'s modal/queue behavior (including its two-phase rating→fre
 - **`GET /plan/{week_start}` returns raw SQLite rows, so `locked` is `0`/`1` (int), not a JS boolean.** `{entry?.locked && <SomeIcon/>}`-style conditional rendering will print a literal `0` in the DOM for an unlocked day (React only suppresses `false`/`null`/`undefined`, not `0`) — wrap in `Boolean(...)` (or use a ternary) at any new render site that branches on `entry.locked`.
 - **Recipe printing** has two paths sharing one A4 layout (`components/RecipePrintSheet.jsx` + the `@media print` block in `index.css`). The sheet is portalled to `<body>` next to `#root`, and print CSS hides every other `body` child, so nothing else in the app (Nav, banners, modals) needs print-specific styling. (1) Direct: the printer icon on `RecipeDetail` asks `GET /print/status`; if a printer is configured, `POST /recipes/{id}/print` makes the backend (`app/printing.py`) run headless Chromium on the bare frontend route `/recipes/:id/print` (`--print-to-pdf`, `--virtual-time-budget` so the recipe fetch finishes first) and hands the PDF to CUPS via `lp`. The CUPS queue is set up by `scripts/setup-printer.sh` (driverless IPP Everywhere, `printer-error-policy=retry-current-job`, so jobs sent while the printer is off wait and print when it's back instead of pausing the queue). (2) Fallback: no printer configured, or the Pi job failed and the user taps "Via browser afdrukken" → the sheet is mounted only while printing (unmounted on `afterprint`, so its text never duplicates the page's in tests or screen readers) and `window.print()` opens the browser dialog. `scripts/setup-printer.sh` must stay tracked as `100755`, same as `update.sh`.
 - **`GET /dashboard/status`** (added for an external polling dashboard, not used by the frontend itself): flat JSON, no auth — same no-auth trust model as the rest of the app, and the whole thing is already Tailscale-only, so a static-key header would just be theater. `updated_at` uses `datetime.now().astimezone()` (system-local, not hardcoded to a timezone) rather than the naive-UTC `datetime('now')` SQLite default some columns still use (see `cook_sessions.cooked_at`'s schema default) — do not copy that pattern here, it's the exact naive/aware mismatch that has caused bugs before. Numeric fields default to `0`/`""` instead of `null` when nothing's active/planned; `cooking_recipe_image_path` is the one exception — it's `null` unless a cook is active *and* that recipe has a photo, and holds the photo's `/uploads/...` path (same "latest photo across the recipe's cook sessions" rule as `RecipeOut.cover_photo`), served with a real `image/*` Content-Type by the static mount so a polling dashboard can `<img src>` it directly with no auth. `cook_time_remaining_seconds` is read straight from `sessions.active_session`'s `estimated_remaining_seconds` (called directly as a function, bypassing its `Depends` default, rather than duplicating the timer/step-share math) — that field already folds the current step's live timer into the total, so it must **not** be added on top of `active_timer_remaining_seconds` (that field alone is only the current *step's* countdown, not the whole cook's ETA — mixing the two double-counts). "Today" for the planned-recipe lookup reuses `planner._today()`/`_week_start()` via the module object (not a bound import) so the existing test-freezing convention (`monkeypatch.setattr(planner_module, "_today", ...)`) still works.
+- **Weight tracker** (`weight.py`, `Gewicht.jsx`, route `/gewicht`, 5th bottom-nav tab): two fixed profiles, no extra login, both visible on one page. A week runs **Sunday..Saturday** (they weigh in on Saturday); `week_start` is stored so `UNIQUE(person, week_start)` enforces one weigh-in per week. A second one in the same week returns 409 with the existing measurement; the page asks `confirm()` and resends with `overwrite: true` (updates the existing row, keeps its id). `api.js`'s `req()` now puts `status` and the raw `detail` on thrown errors so callers can read such structured 409s; string details behave as before. Stats in `compute_stats`: start = first measurement, to-go = current minus goal (≤0 shown as "Doel bereikt"), 4-week pace = (last − first) / weeks over measurements within 28 days of the latest one, trend = least-squares line over the last 56 days. The chart is hand-drawn SVG (no chart library). Date input uses the *local* date (not `toISOString`, which is UTC). Weight input accepts a Dutch comma. `kcal_target` is written by an external Claude skill through `PUT /weight/profiles/{person}/kcal-target`; saving the profile form only re-stamps it when the value actually changed.
+- **DB backups before migrations**: `database.backup_db(conn, reason)` copies the whole DB with SQLite's online backup API to `backend/backups/receptapp-<YYYYmmdd-HHMMSS>-<reason>.db` (git-ignored, never auto-deleted). `init_db()` calls it once, before creating the weight tables for the first time. Reuse it for future migrations that alter existing data.
 
 ---
 
