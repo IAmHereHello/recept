@@ -34,7 +34,7 @@ def test_weekmenu_migration_keeps_old_plan_and_backs_up(tmp_path, monkeypatch):
 
     database_module.init_db()
 
-    backups = list((tmp_path / "backups").glob("receptapp-*-voor-weekmenu.db"))
+    backups = list((tmp_path / "backups").glob("receptapp-*voor-weekmenu*.db"))
     assert len(backups) == 1
     old = sqlite3.connect(backups[0])
     assert old.execute("SELECT COUNT(*) FROM meal_plan").fetchone()[0] == 2

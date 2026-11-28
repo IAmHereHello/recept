@@ -6,6 +6,7 @@ backend/app/routers/__pycache__/
 backend/tests/__pycache__/
 backend/.pytest_cache/
 backend/*.db
+backend/backups/
 backend/.env
 backend/uploads/
 backend/backups/

@@ -16,6 +16,7 @@ import { Settings } from './pages/Settings'
 import { Importeren } from './pages/Importeren'
 import { Voorkeuren } from './pages/Voorkeuren'
 import { Overzicht } from './pages/Overzicht'
+import { Gewicht } from './pages/Gewicht'
 
 export default function App() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="/recipes/:id/print" element={<RecipePrint />} />
         <Route path="/plan" element={<Planner />} />
         <Route path="/vriezer" element={<Vriezer />} />
+        <Route path="/gewicht" element={<Gewicht />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/importeren" element={<Importeren />} />
         <Route path="/importeren/:soort" element={<Importeren />} />
