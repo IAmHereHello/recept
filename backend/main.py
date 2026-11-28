@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import UPLOAD_DIR
 from app.database import init_db
-from app.routers import recipes, sessions, planner, import_recipe, freezer, dashboard, printing, preferences, weekmenu, weight
+from app.routers import recipes, sessions, planner, import_recipe, freezer, dashboard, printing, preferences, weekmenu, weight, points
 
 
 def _get_git_hash() -> str:
@@ -51,6 +51,7 @@ app.include_router(printing.router)
 app.include_router(preferences.router)
 app.include_router(weekmenu.router)
 app.include_router(weight.router)
+app.include_router(points.router)
 
 
 @app.get("/health")

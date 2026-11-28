@@ -55,6 +55,18 @@ const KINDS = {
       voorkeuren: [{ soort: 'geleerd', tekst: 'Rachel: vindt koriander te overheersend', wie: 'rachel', datum: '2026-11-28' }],
     },
   },
+  punten: {
+    label: 'Punten',
+    help: 'soort is "weekmenu" (week_start = de zondag, dagen_volgens_plan 0 t/m 7; een nieuwe import voor dezelfde persoon en week vervangt de oude) of de naam van een activiteit (met datum, optioneel notitie; "omschrijving" verplicht bij Bruiloft-taak afgerond). persoon is michael of rachel.',
+    example: {
+      punten: [
+        { soort: 'weekmenu', persoon: 'michael', week_start: '2026-11-29', dagen_volgens_plan: 6 },
+        { soort: 'weekmenu', persoon: 'rachel', week_start: '2026-11-29', dagen_volgens_plan: 5 },
+        { soort: 'Sportschool', persoon: 'rachel', datum: '2026-11-27', notitie: 'beentraining' },
+        { soort: 'Bruiloft-taak afgerond', persoon: 'michael', datum: '2026-11-27', omschrijving: 'DJ geboekt' },
+      ],
+    },
+  },
 }
 
 function ResultList({ title, items }) {
@@ -165,6 +177,9 @@ export function Importeren() {
                 <Link key={i.id} to={i.url} className="text-sm underline">{i.titel}</Link>
               ))}
             </div>
+          )}
+          {result.ok && kind === 'punten' && (
+            <Link to="/punten" className="mt-2 inline-block text-sm underline">Naar de punten</Link>
           )}
           {result.ok && kind === 'planning' && result.week_start && (
             <Link to="/plan" className="mt-2 inline-block text-sm underline">Naar de planner</Link>

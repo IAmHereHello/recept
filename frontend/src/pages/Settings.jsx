@@ -102,6 +102,17 @@ export function Settings() {
       </div>
 
       <div className="mt-8 pt-6 border-t border-gray-100">
+        <h2 className="text-sm font-semibold text-gray-900 mb-2">Punten</h2>
+        <div className="flex flex-wrap gap-2">
+          {[['/punten/instellingen', 'Puntinstellingen'], ['/importeren/punten', 'Punten importeren']].map(([to, label]) => (
+            <Link key={to} to={to} className="border border-gray-300 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-white transition">
+              {label}
+            </Link>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-8 pt-6 border-t border-gray-100">
         <h2 className="text-sm font-semibold text-gray-900 mb-2">App-versie</h2>
         <p className="text-sm text-gray-500 mb-1">Frontend: <span className="font-mono">{__APP_VERSION__}</span></p>
         <p className="text-sm text-gray-500 mb-3">Backend: <span className="font-mono">{backendVersion || '…'}</span></p>

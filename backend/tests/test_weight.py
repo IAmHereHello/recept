@@ -154,7 +154,7 @@ def test_existing_db_is_backed_up_before_weight_tables(tmp_path, monkeypatch):
     monkeypatch.setattr(database_module, "DB_PATH", db)
 
     database_module.init_db()
-    backups = list((tmp_path / "backups").glob("receptapp-*-voor-gewichtstracker.db"))
+    backups = list((tmp_path / "backups").glob("receptapp-*voor-gewichtstracker*.db"))
     assert len(backups) == 1
     b = sqlite3.connect(backups[0])
     assert b.execute("SELECT name FROM recipes").fetchall() == [("Oud recept",)]

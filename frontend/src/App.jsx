@@ -17,6 +17,8 @@ import { Importeren } from './pages/Importeren'
 import { Voorkeuren } from './pages/Voorkeuren'
 import { Overzicht } from './pages/Overzicht'
 import { Gewicht } from './pages/Gewicht'
+import { Punten } from './pages/Punten'
+import { PuntenInstellingen } from './pages/PuntenInstellingen'
 
 export default function App() {
   return (
@@ -32,6 +34,8 @@ export default function App() {
         <Route path="/plan" element={<Planner />} />
         <Route path="/vriezer" element={<Vriezer />} />
         <Route path="/gewicht" element={<Gewicht />} />
+        <Route path="/punten" element={<Punten />} />
+        <Route path="/punten/instellingen" element={<PuntenInstellingen />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/importeren" element={<Importeren />} />
         <Route path="/importeren/:soort" element={<Importeren />} />

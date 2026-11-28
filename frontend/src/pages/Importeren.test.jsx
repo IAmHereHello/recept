@@ -64,3 +64,22 @@ describe('Importeren', () => {
     expect(await screen.findByText("Dag 1 (2026-11-29) diner: recept 'X' bestaat niet")).toBeInTheDocument()
   })
 })
+
+describe('Importeren punten', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('has a points tab that posts to the punten import', async () => {
+    api.importJson.mockResolvedValue({
+      ok: true, samenvatting: 'Gelukt: 1 aangemaakt.', aangemaakt: ['Weekmenu Michael, week van 2026-11-29: 6 dag(en) = 12 punten'],
+      bestaand: [], bijgewerkt: [], overgeslagen: [], waarschuwingen: [], fouten: [], items: [],
+    })
+    const user = userEvent.setup()
+    renderAt('/importeren/punten')
+    const json = '{"punten": [{"soort": "weekmenu", "persoon": "michael", "week_start": "2026-11-29", "dagen_volgens_plan": 6}]}'
+    fireEvent.change(document.getElementById('import-json'), { target: { value: json } })
+    await user.click(document.getElementById('import-button'))
+    expect(api.importJson).toHaveBeenCalledWith('punten', JSON.parse(json))
+    expect(await screen.findByRole('status')).toHaveAttribute('data-import-status', 'ok')
+    expect(document.getElementById('import-result')).not.toBeNull()
+  })
+})

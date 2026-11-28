@@ -55,7 +55,8 @@ ReceptApp/
 │           ├── freezer.py       # Freezer inventory (THT tracking, consume, expiry)
 │           ├── preferences.py   # Voorkeuren: 'niet_eten' + 'geleerd' lists
 │           ├── weekmenu.py      # JSON import (recept/planning/beoordelingen/voorkeuren) + /export read-out
-│           └── weight.py        # Weight tracker (profiles, weekly weigh-ins, stats, kcal target)
+│           ├── weight.py        # Weight tracker (profiles, weekly weigh-ins, stats, kcal target)
+│           └── points.py        # Punten: team points, automatic weigh/bonus/streak points, milestones, JSON import
 └── frontend/
     ├── vite.config.js
     ├── vitest.config.js

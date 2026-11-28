@@ -221,6 +221,14 @@ def _existing_in_week(conn: Connection, person: str, ws: str, exclude_id: Option
     return row
 
 
+def _refresh_points(conn: Connection) -> None:
+    # A weigh-in earns automatic points (Punten page); unlock any milestone
+    # it reaches right away. Local import: points.py imports week_start from here.
+    from app.routers.points import refresh_milestones
+    refresh_milestones(conn)
+    conn.commit()
+
+
 def _conflict(row):
     raise HTTPException(409, {
         "message": "Er is deze week al een meting",
@@ -250,6 +258,7 @@ def add_measurement(person: User, body: WeightMeasurementIn, conn: Connection = 
         )
         mid = cur.lastrowid
     conn.commit()
+    _refresh_points(conn)
     return _measurement_dict(conn.execute("SELECT * FROM weight_measurements WHERE id=?", (mid,)).fetchone())
 
 
@@ -270,6 +279,7 @@ def update_measurement(measurement_id: int, body: WeightMeasurementIn, conn: Con
         (d.isoformat(), ws, body.weight_kg, _now_iso(), measurement_id),
     )
     conn.commit()
+    _refresh_points(conn)
     return _measurement_dict(conn.execute("SELECT * FROM weight_measurements WHERE id=?", (measurement_id,)).fetchone())
 
 

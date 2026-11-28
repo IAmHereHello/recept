@@ -109,6 +109,20 @@ export const api = {
   updateWeight: (id, data) => req('PUT', `/weight/measurements/${id}`, data),
   deleteWeight: (id) => req('DELETE', `/weight/measurements/${id}`),
 
+  // Points (Punten)
+  getPointsOverview: (week) => req('GET', `/points/overview?tijdlijn=alles${week ? `&week=${week}` : ''}`),
+  addPointEntry: (data) => req('POST', '/points/entries', data),
+  deletePointEntry: (id) => req('DELETE', `/points/entries/${id}`),
+  addPointActivity: (data) => req('POST', '/points/activities', data),
+  updatePointActivity: (id, data) => req('PUT', `/points/activities/${id}`, data),
+  deletePointActivity: (id) => req('DELETE', `/points/activities/${id}`),
+  updatePointRules: (data) => req('PUT', '/points/rules', data),
+  addMilestone: (data) => req('POST', '/points/milestones', data),
+  updateMilestone: (id, data) => req('PUT', `/points/milestones/${id}`, data),
+  deleteMilestone: (id) => req('DELETE', `/points/milestones/${id}`),
+  setMilestoneDone: (id, data) => req('POST', `/points/milestones/${id}/done`, data),
+  markMilestoneSeen: (id, person) => req('POST', `/points/milestones/${id}/seen`, { person }),
+
   // Health / version — served at /health directly, not under /api
   getHealth: () => fetch('/health').then(res => res.json()),
 }

@@ -95,13 +95,16 @@ describe('Gewicht', () => {
       status: 409, detail: { existing: { id: 5, measured_on: '2026-11-22', weight_kg: 92 } },
     })
     api.addWeight.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ id: 5 })
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmSpy = vi.spyOn(window, 'confirm')
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: /^Wegen$/ }))
     await userEvent.type(screen.getByLabelText('Gewicht (kg)'), '91,4')
     await userEvent.click(screen.getByRole('button', { name: 'Opslaan' }))
+    expect(await screen.findByText(/Overschrijven met 91,4 kg/)).toBeInTheDocument()
+    expect(api.addWeight).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Ja, overschrijven' }))
     await waitFor(() => expect(api.addWeight).toHaveBeenCalledTimes(2))
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('Overschrijven met 91,4 kg'))
+    expect(confirmSpy).not.toHaveBeenCalled()
     expect(api.addWeight).toHaveBeenLastCalledWith('michael', expect.objectContaining({ weight_kg: 91.4, overwrite: true }))
   })
 
@@ -110,12 +113,13 @@ describe('Gewicht', () => {
     api.addWeight.mockRejectedValueOnce(Object.assign(new Error('x'), {
       status: 409, detail: { existing: { id: 5, measured_on: '2026-11-22', weight_kg: 92 } },
     }))
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: /^Wegen$/ }))
     await userEvent.type(screen.getByLabelText('Gewicht (kg)'), '91')
     await userEvent.click(screen.getByRole('button', { name: 'Opslaan' }))
-    await waitFor(() => expect(api.addWeight).toHaveBeenCalledTimes(1))
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuleer' }))
+    expect(screen.queryByText(/Overschrijven met/)).toBeNull()
+    expect(api.addWeight).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('Gewicht (kg)')).toBeInTheDocument()
   })
 
@@ -124,14 +128,16 @@ describe('Gewicht', () => {
       rachel: { measurements: [{ id: 9, measured_on: '2026-11-21', week_start: '2026-11-15', weight_kg: 70 }] },
     }))
     api.deleteWeight.mockResolvedValue(null)
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const confirmSpy = vi.spyOn(window, 'confirm')
     renderPage()
     await userEvent.click(await screen.findByText('Alle metingen (1)'))
     await userEvent.click(screen.getByLabelText('Meting verwijderen'))
+    await userEvent.click(screen.getByRole('button', { name: 'Annuleer' }))
     expect(api.deleteWeight).not.toHaveBeenCalled()
     await userEvent.click(screen.getByLabelText('Meting verwijderen'))
+    await userEvent.click(screen.getByRole('button', { name: 'Ja, verwijder' }))
     await waitFor(() => expect(api.deleteWeight).toHaveBeenCalledWith(9))
-    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(confirmSpy).not.toHaveBeenCalled()
   })
 
   it('saves the profile', async () => {
