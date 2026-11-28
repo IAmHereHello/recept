@@ -139,6 +139,106 @@ def _migrate_weekmenu(conn):
             )
 
 
+# (name, points, is_sport, requires_description)
+DEFAULT_POINT_ACTIVITIES = [
+    ("Sportschool", 10, 1, 0),
+    ("Judo", 10, 1, 0),
+    ("Overig sporten", 10, 1, 0),
+    ("Fietsen (min. 30 min)", 5, 1, 0),
+    ("Wandelen (min. 30 min)", 5, 1, 0),
+    ("Bruiloft-taak afgerond", 5, 0, 1),
+]
+DEFAULT_MILESTONES = [250, 500, 1000, 2000]
+
+
+def _migrate_points(conn):
+    """Points system tables.
+
+    point_activities: the editable list (Sportschool, Judo, ...). An activity
+    that has entries is switched off instead of deleted.
+    point_entries: one row per manual/imported entry. points, is_sport and
+    activity_name are copied in at entry time, so later edits of an activity
+    never change points already earned. kind 'weekmenu' rows hold the days
+    on plan; at most one per person per week (partial unique index).
+    point_rules: versioned bonus/automatic rules. A version applies from its
+    valid_from week (a Sunday) onward; older weeks keep the rules they had.
+    Automatic points (weighing, week bonus, streak bonus) are not stored but
+    recalculated from entries + weight_measurements on every read.
+    point_milestones: milestone + reward; unlocked_at stays set once reached.
+    """
+    if _table_exists(conn, "point_entries"):
+        return
+    conn.execute("""
+        CREATE TABLE point_activities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            points INTEGER NOT NULL CHECK(points >= 0),
+            is_sport INTEGER NOT NULL DEFAULT 0,
+            requires_description INTEGER NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+    conn.execute("""
+        CREATE TABLE point_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            person TEXT NOT NULL CHECK(person IN ('michael','rachel')),
+            kind TEXT NOT NULL CHECK(kind IN ('activiteit','weekmenu')),
+            activity_id INTEGER REFERENCES point_activities(id),
+            activity_name TEXT,
+            is_sport INTEGER NOT NULL DEFAULT 0,
+            points INTEGER NOT NULL,
+            entry_date TEXT NOT NULL,
+            week_start TEXT NOT NULL,
+            days_on_plan INTEGER,
+            note TEXT,
+            description TEXT,
+            source TEXT NOT NULL DEFAULT 'handmatig' CHECK(source IN ('handmatig','import')),
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+    conn.execute(
+        "CREATE UNIQUE INDEX point_entries_weekmenu ON point_entries(person, week_start) WHERE kind = 'weekmenu'"
+    )
+    conn.execute("CREATE INDEX point_entries_week ON point_entries(week_start)")
+    conn.execute("""
+        CREATE TABLE point_rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            valid_from TEXT NOT NULL UNIQUE,
+            weigh_points INTEGER NOT NULL,
+            weekmenu_points_per_day INTEGER NOT NULL,
+            weekbonus_points INTEGER NOT NULL,
+            weekbonus_min_sport INTEGER NOT NULL,
+            streak_weeks INTEGER NOT NULL,
+            streak_points INTEGER NOT NULL,
+            streak_min_sport INTEGER NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+    # The first version covers all of history.
+    conn.execute(
+        """INSERT INTO point_rules (valid_from, weigh_points, weekmenu_points_per_day, weekbonus_points,
+           weekbonus_min_sport, streak_weeks, streak_points, streak_min_sport)
+           VALUES ('0001-01-01', 5, 2, 15, 2, 4, 25, 1)"""
+    )
+    conn.execute("""
+        CREATE TABLE point_milestones (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            points INTEGER NOT NULL UNIQUE CHECK(points > 0),
+            reward TEXT,
+            unlocked_at TEXT,
+            seen_michael INTEGER NOT NULL DEFAULT 0,
+            seen_rachel INTEGER NOT NULL DEFAULT 0,
+            done_on TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+    for i, (name, pts, sport, desc) in enumerate(DEFAULT_POINT_ACTIVITIES):
+        conn.execute(
+            "INSERT INTO point_activities (name, points, is_sport, requires_description, sort_order) VALUES (?,?,?,?,?)",
+            (name, pts, sport, desc, i),
+        )
+    for pts in DEFAULT_MILESTONES:
+        conn.execute("INSERT INTO point_milestones (points) VALUES (?)", (pts,))
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -150,6 +250,8 @@ def init_db():
         reasons.append("voor-weekmenu")
     if not _table_exists(conn, "weight_measurements"):
         reasons.append("voor-gewichtstracker")
+    if not _table_exists(conn, "point_entries"):
+        reasons.append("voor-puntensysteem")
     if reasons:
         backup_db(conn, "-".join(reasons))
 
@@ -445,6 +547,18 @@ def init_db():
 
         INSERT OR IGNORE INTO weight_profiles (person) VALUES ('michael'), ('rachel');
     """)
-
     conn.commit()
+
+    # Points system (Punten page). Only new tables; nothing existing is
+    # touched. All-or-nothing like the weekmenu block, so a failure simply
+    # retries on the next start.
+    conn.isolation_level = None
+    conn.execute("BEGIN")
+    try:
+        _migrate_points(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
     conn.close()

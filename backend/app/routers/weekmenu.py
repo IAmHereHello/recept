@@ -533,12 +533,16 @@ def import_json(soort: str, payload: Any = Body(...), conn: Connection = Depends
             _import_ratings(conn, payload, res)
         elif soort == "voorkeuren":
             _import_preferences(conn, payload, res)
+        elif soort == "punten":
+            from app.routers.points import import_points
+            import_points(conn, payload, res)
         else:
-            raise HTTPException(404, "Onbekend importtype (recept, planning, beoordelingen, voorkeuren)")
+            raise HTTPException(404, "Onbekend importtype (recept, planning, beoordelingen, voorkeuren, punten)")
         if res["fouten"]:
             conn.rollback()
             res["ok"] = False
             res["aangemaakt"], res["bestaand"], res["bijgewerkt"], res["overgeslagen"], res["items"] = [], [], [], [], []
+            res.pop("mijlpalen_ontgrendeld", None)
             res["samenvatting"] = f"Niets geïmporteerd: {len(res['fouten'])} fout(en) gevonden."
         else:
             conn.commit()
@@ -626,6 +630,7 @@ def _week_export(conn: Connection, ws: str, recipes: dict[int, dict]) -> dict:
 
 
 def build_export(conn: Connection, week: Optional[str]) -> dict:
+    from app.routers.points import build_overview
     ws = planner._week_start(week or planner._today().isoformat())
     recipes = {}
     for r in conn.execute("SELECT * FROM recipes ORDER BY name COLLATE NOCASE").fetchall():
@@ -654,6 +659,7 @@ def build_export(conn: Connection, week: Optional[str]) -> dict:
         "voorkeuren": {k: [{"tekst": p["text"], "wie": p["who"], "datum": p["noted_on"]} for p in v]
                        for k, v in list_preferences(conn).items()},
         "recepten": list(recipes.values()),
+        "punten": build_overview(conn, ws, "week"),
     }
 
 

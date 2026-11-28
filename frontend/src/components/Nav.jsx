@@ -1,11 +1,12 @@
 import { NavLink } from 'react-router-dom'
-import { BookOpen, Calendar, Settings, Home, Scale } from 'lucide-react'
+import { BookOpen, Calendar, Settings, Home, Scale, Trophy } from 'lucide-react'
 
 const links = [
   { to: '/', icon: Home, label: 'Home' },
   { to: '/recipes', icon: BookOpen, label: 'Recepten' },
   { to: '/plan', icon: Calendar, label: 'Planner' },
   { to: '/gewicht', icon: Scale, label: 'Gewicht' },
+  { to: '/punten', icon: Trophy, label: 'Punten' },
   { to: '/settings', icon: Settings, label: 'Instellingen' },
 ]
 

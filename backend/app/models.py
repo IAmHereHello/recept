@@ -367,3 +367,49 @@ class WeightMeasurementIn(BaseModel):
     @classmethod
     def one_decimal(cls, v):
         return round(v, 1)
+
+
+# ---------------------------------------------------------------- points
+
+class PointEntryIn(BaseModel):
+    person: User
+    activity_id: int
+    # ISO date (YYYY-MM-DD); omitted = today. Future dates are rejected.
+    date: Optional[str] = None
+    note: Optional[str] = Field(None, max_length=500)
+    # Required when the activity asks for it (Bruiloft-taak afgerond).
+    description: Optional[str] = Field(None, max_length=200)
+
+
+class PointActivityIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    points: int = Field(..., ge=0, le=1000)
+    is_sport: bool = False
+    requires_description: bool = False
+    active: bool = True
+
+
+class PointRulesIn(BaseModel):
+    weigh_points: int = Field(..., ge=0, le=1000)
+    weekmenu_points_per_day: int = Field(..., ge=0, le=1000)
+    weekbonus_points: int = Field(..., ge=0, le=1000)
+    weekbonus_min_sport: int = Field(..., ge=1, le=14)
+    streak_weeks: int = Field(..., ge=1, le=52)
+    streak_points: int = Field(..., ge=0, le=1000)
+    streak_min_sport: int = Field(..., ge=1, le=14)
+
+
+class MilestoneIn(BaseModel):
+    points: int = Field(..., ge=1, le=1_000_000)
+    reward: Optional[str] = Field(None, max_length=200)
+
+
+class MilestoneDoneIn(BaseModel):
+    done: bool
+    # Date it was done; omitted = today.
+    date: Optional[str] = None
+
+
+class MilestoneSeenIn(BaseModel):
+    # Who dismissed the celebration; omitted = both.
+    person: Optional[User] = None
