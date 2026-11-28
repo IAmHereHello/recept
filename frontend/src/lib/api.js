@@ -11,7 +11,13 @@ async function req(method, path, body, isFormData = false) {
   const res = await fetch(BASE + path, opts)
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(err.detail || 'Request failed')
+    // detail is usually a string; some endpoints (e.g. a weight 409) send an
+    // object with a message plus extra data, kept on error.detail for callers.
+    const message = typeof err.detail === 'string' ? err.detail : err.detail?.message
+    const error = new Error(message || 'Request failed')
+    error.status = res.status
+    error.detail = err.detail
+    throw error
   }
   if (res.status === 204) return null
   return res.json()
@@ -86,6 +92,13 @@ export const api = {
   consumeFreezerItem: (id, data) => req('POST', `/freezer/${id}/consume`, data),
   setFreezerItemExpiry: (id, data) => req('POST', `/freezer/${id}/expires`, data),
   deleteFreezerItem: (id) => req('DELETE', `/freezer/${id}`),
+
+  // Weight tracker (Gewicht)
+  getWeightOverview: () => req('GET', '/weight/overview'),
+  updateWeightProfile: (person, data) => req('PUT', `/weight/profiles/${person}`, data),
+  addWeight: (person, data) => req('POST', `/weight/measurements/${person}`, data),
+  updateWeight: (id, data) => req('PUT', `/weight/measurements/${id}`, data),
+  deleteWeight: (id) => req('DELETE', `/weight/measurements/${id}`),
 
   // Health / version — served at /health directly, not under /api
   getHealth: () => fetch('/health').then(res => res.json()),

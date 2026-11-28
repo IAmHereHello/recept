@@ -284,3 +284,55 @@ class DashboardStatusOut(BaseModel):
     planned_today_recipe_id: int = 0
     planned_today_recipe_name: str = ""
     updated_at: str
+
+
+class Sex(str, Enum):
+    man = "man"
+    vrouw = "vrouw"
+
+
+class ActivityLevel(str, Enum):
+    zittend = "zittend"
+    licht_actief = "licht_actief"
+    matig_actief = "matig_actief"
+    zeer_actief = "zeer_actief"
+
+
+# Weights outside this range are rejected as typos (e.g. 7.5 or 750 for 75.0).
+WEIGHT_MIN_KG = 30
+WEIGHT_MAX_KG = 300
+
+
+class WeightProfileIn(BaseModel):
+    height_cm: Optional[int] = Field(None, ge=100, le=250)
+    birth_year: Optional[int] = Field(None, ge=1900, le=2100)
+    sex: Optional[Sex] = None
+    activity_level: Optional[ActivityLevel] = None
+    goal_weight_kg: Optional[float] = Field(None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
+    kcal_target: Optional[int] = Field(None, ge=800, le=6000)
+
+    @field_validator("goal_weight_kg")
+    @classmethod
+    def one_decimal(cls, v):
+        return None if v is None else round(v, 1)
+
+
+class KcalTargetIn(BaseModel):
+    kcal_target: int = Field(..., ge=800, le=6000)
+    # Optional short explanation shown on the Gewicht page, e.g. why it changed.
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class WeightMeasurementIn(BaseModel):
+    # ISO date (YYYY-MM-DD); omitted = today. Past dates allowed for a
+    # forgotten weigh-in, future dates are rejected by the router.
+    measured_on: Optional[str] = None
+    weight_kg: float = Field(..., ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
+    # Must be true to replace an existing measurement in the same week
+    # (Sunday..Saturday); without it the router answers 409 + the existing one.
+    overwrite: bool = False
+
+    @field_validator("weight_kg")
+    @classmethod
+    def one_decimal(cls, v):
+        return round(v, 1)

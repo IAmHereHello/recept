@@ -13,6 +13,7 @@ import { CookingMode } from './pages/CookingMode'
 import { Planner } from './pages/Planner'
 import { Vriezer } from './pages/Vriezer'
 import { Settings } from './pages/Settings'
+import { Gewicht } from './pages/Gewicht'
 
 export default function App() {
   return (
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/recipes/:id/print" element={<RecipePrint />} />
         <Route path="/plan" element={<Planner />} />
         <Route path="/vriezer" element={<Vriezer />} />
+        <Route path="/gewicht" element={<Gewicht />} />
         <Route path="/settings" element={<Settings />} />
       </Routes>
       <Nav />
