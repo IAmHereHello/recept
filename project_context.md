@@ -53,6 +53,8 @@ ReceptApp/
 │           ├── planner.py       # Weekly meal plan, suggestions, grocery list
 │           ├── import_recipe.py # AI-powered URL → recipe import
 │           ├── freezer.py       # Freezer inventory (THT tracking, consume, expiry)
+│           ├── preferences.py   # Voorkeuren: 'niet_eten' + 'geleerd' lists
+│           ├── weekmenu.py      # JSON import (recept/planning/beoordelingen/voorkeuren) + /export read-out
 │           └── weight.py        # Weight tracker (profiles, weekly weigh-ins, stats, kcal target)
 └── frontend/
     ├── vite.config.js
@@ -79,7 +81,10 @@ ReceptApp/
             ├── RecipeDetail.jsx # Recipe view, cook sessions, edit/delete own ratings+photos
             ├── RecipeForm.jsx   # Create / edit recipe + URL import
             ├── CookingMode.jsx  # Guided step-by-step cooking flow (wake lock, timers, finish+photo)
-            ├── Planner.jsx      # Weekly planner, side dishes, past-day handling, grocery list modal
+            ├── Planner.jsx      # Weekly planner (Sun-Sat, 4 slots, portions per person), side dishes, grocery list
+            ├── Importeren.jsx   # /importeren/:soort, paste JSON for the weekmenu skill
+            ├── Voorkeuren.jsx   # /voorkeuren, editable taste memory
+            ├── Overzicht.jsx    # /overzicht?week=, read-out of recipes, ratings, plans
             ├── Vriezer.jsx      # Freezer inventory (THT color-coding, consume/edit/delete, manual add)
             ├── Gewicht.jsx      # Weight tracker: weigh-in, SVG chart + trend line, profiles, "nog niet gewogen" signal
             └── Settings.jsx     # Identity picker + app version + update check
@@ -233,3 +238,5 @@ Covers `ReviewGate`'s modal/queue behavior (including its two-phase rating→fre
 | `ANTHROPIC_API_KEY`  | Yes      | For URL-based recipe import  |
 | `PRINTER_NAME`       | No       | CUPS queue for one-tap printing (written by `scripts/setup-printer.sh`); unset = browser print dialog |
 | `FRONTEND_URL`       | No       | Frontend URL as seen from the Pi, for print rendering (default `http://localhost:3001`) |
+
+- **Weekmenu (Claude skill support)**: weeks run **Sunday-Saturday**. The planner is stored in `plan_slots` (date, slot ontbijt/lunch/diner/snack, recipe, portions_michael, portions_rachel, locked, freezer link) + `plan_slot_sides`; the old `meal_plan`/`meal_plan_sides` tables were copied once into the `diner` slot and are left untouched (unused). Suggestions, cooked-meal sync and the dashboard only look at `diner`. Grocery list buys whole batches: ceil(sum of planned portions / recipe.portions) per recipe. Recipes gained `kcal_per_portion`, `protein_per_portion`, `source_url` and `recipe_tags`. `init_db()` calls `backup_db(conn, reason)` (copy to `backend/backups/`) before a migration runs. `POST /import/json/{recept|planning|beoordelingen|voorkeuren}` validates everything first and writes nothing on any error; `GET /export?week=` returns the read-out JSON. Pages used by Claude in Chrome must not use `confirm()`/`alert()`.

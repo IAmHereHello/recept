@@ -22,8 +22,8 @@ vi.mock('../lib/api', () => ({
     getRecipes: vi.fn(),
     suggestWeek: vi.fn(),
     suggestDay: vi.fn(),
-    setDay: vi.fn(),
-    clearDay: vi.fn(),
+    setSlot: vi.fn(),
+    clearSlot: vi.fn(),
     getGroceries: vi.fn(),
     addSideDish: vi.fn(),
     removeSideDish: vi.fn(),
@@ -32,7 +32,20 @@ vi.mock('../lib/api', () => ({
   },
 }))
 
-const EMPTY_WEEK = { mon: null, tue: null, wed: null, thu: null, fri: null, sat: null, sun: null }
+// The API week runs Sunday..Saturday; each day has four slots. Tests only
+// fill the dinner slot: makeWeek({ mon: {...dinner entry} }).
+const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+function makeWeek(dinners = {}, start = '2026-01-04') {
+  const out = {}
+  DAY_KEYS.forEach((day, i) => {
+    const d = new Date(`${start}T12:00:00`)
+    d.setDate(d.getDate() + i)
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    out[day] = { date: iso, ontbijt: null, lunch: null, diner: dinners[day] ?? null, snack: null }
+  })
+  return out
+}
+const EMPTY_WEEK = makeWeek()
 
 function renderPlanner() {
   return render(
@@ -181,13 +194,11 @@ describe('Planner past days', () => {
     // Only fake Date — leave real timers so testing-library's polling
     // (findBy/waitFor) keeps working normally.
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-01-07T12:00:00')) // Wednesday of the 2026-01-05 week
-    api.getWeek.mockResolvedValue({
-      mon: { week_start: '2026-01-05', day: 'mon', recipe_id: 1, locked: false },
-      tue: null,
-      wed: { week_start: '2026-01-05', day: 'wed', recipe_id: 2, locked: false },
-      thu: null, fri: null, sat: null, sun: null,
-    })
+    vi.setSystemTime(new Date('2026-01-07T12:00:00')) // Wednesday of the week starting Sunday 2026-01-04
+    api.getWeek.mockResolvedValue(makeWeek({
+      mon: { recipe_id: 1, locked: false },
+      wed: { recipe_id: 2, locked: false },
+    }))
     api.getRecipes.mockResolvedValue([
       { id: 1, name: 'Monday Dish' },
       { id: 2, name: 'Wednesday Dish' },
@@ -232,7 +243,8 @@ describe('Planner past days', () => {
     renderPlanner()
     await screen.findByText('Monday Dish')
 
-    await user.click(screen.getByText('Achteraf toevoegen'))
+    const tuesdayCard = screen.getByText('Dinsdag').closest('.rounded-xl')
+    await user.click(within(tuesdayCard).getByText('Achteraf toevoegen'))
     const modal = (await screen.findByText('Wat hebben jullie gegeten? — Dinsdag')).closest('div.fixed')
     await user.click(within(modal).getByText('Monday Dish'))
 
@@ -252,13 +264,12 @@ describe('Planner side dishes', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-01-05T12:00:00')) // Monday of the displayed week: nothing is past
-    api.getWeek.mockResolvedValue({
-      mon: { week_start: '2026-01-05', day: 'mon', recipe_id: 1, locked: false, sides: [] },
-      tue: null, wed: null, thu: null, fri: null, sat: null, sun: null,
-    })
+    vi.setSystemTime(new Date('2026-01-05T12:00:00')) // Monday of the displayed week: only Sunday is past
+    api.getWeek.mockResolvedValue(makeWeek({
+      mon: { recipe_id: 1, locked: false, sides: [] },
+    }))
     api.getRecipes.mockResolvedValue(RECIPES)
-    api.setDay.mockResolvedValue({})
+    api.setSlot.mockResolvedValue({})
     api.addSideDish.mockResolvedValue({})
     api.removeSideDish.mockResolvedValue(undefined)
   })
@@ -306,15 +317,14 @@ describe('Planner side dishes', () => {
     await screen.findByText('Focaccia')
     await user.click(screen.getByText('Focaccia'))
 
-    expect(api.addSideDish).toHaveBeenCalledWith('2026-01-05', 'mon', 2)
+    expect(api.addSideDish).toHaveBeenCalledWith('2026-01-04', 'mon', 'diner', 2)
     expect(await screen.findByText('Focaccia')).toBeInTheDocument()
   })
 
   it('removes a side dish chip', async () => {
-    api.getWeek.mockResolvedValue({
-      mon: { week_start: '2026-01-05', day: 'mon', recipe_id: 1, locked: false, sides: [{ recipe_id: 2, recipe_name: 'Focaccia' }] },
-      tue: null, wed: null, thu: null, fri: null, sat: null, sun: null,
-    })
+    api.getWeek.mockResolvedValue(makeWeek({
+      mon: { recipe_id: 1, locked: false, sides: [{ recipe_id: 2, recipe_name: 'Focaccia' }] },
+    }))
     const user = userEvent.setup()
     renderPlanner()
     const chipText = await screen.findByText('Focaccia')
@@ -322,7 +332,7 @@ describe('Planner side dishes', () => {
 
     await user.click(within(chip).getByRole('button'))
 
-    expect(api.removeSideDish).toHaveBeenCalledWith('2026-01-05', 'mon', 2)
+    expect(api.removeSideDish).toHaveBeenCalledWith('2026-01-04', 'mon', 'diner', 2)
     await waitFor(() => expect(screen.queryByText('Focaccia')).not.toBeInTheDocument())
   })
 })
@@ -331,7 +341,7 @@ describe('Planner freezer integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-01-05T12:00:00')) // Monday of the displayed week: nothing is past
+    vi.setSystemTime(new Date('2026-01-05T12:00:00')) // Monday of the displayed week: only Sunday is past
     api.getRecipes.mockResolvedValue([{ id: 1, name: 'Chili' }])
   })
 
@@ -360,18 +370,17 @@ describe('Planner freezer integration', () => {
     const user = userEvent.setup()
     api.getWeek
       .mockResolvedValueOnce(EMPTY_WEEK)
-      .mockResolvedValueOnce({
-        ...EMPTY_WEEK,
+      .mockResolvedValueOnce(makeWeek({
         mon: {
-          week_start: '2026-01-05', day: 'mon', recipe_id: 1, locked: false, freezer_item_id: 99,
+          recipe_id: 1, locked: false, freezer_item_id: 99,
           freezer: { portions_remaining: 2, portions_total: 3, expires_at: '2026-01-15' },
         },
-      })
+    }))
     api.suggestWeek.mockResolvedValue({
       mon: { id: 1, name: 'Chili', from_freezer: true, freezer_item_id: 99, portions_remaining: 2 },
       tue: null, wed: null, thu: null, fri: null, sat: null, sun: null,
     })
-    api.setDay.mockResolvedValue({})
+    api.setSlot.mockResolvedValue({})
     renderPlanner()
     await screen.findByText('Maandag')
 
@@ -379,7 +388,7 @@ describe('Planner freezer integration', () => {
     await user.click(await screen.findByText('❄️ Chili'))
 
     await waitFor(() => {
-      expect(api.setDay).toHaveBeenCalledWith('2026-01-05', 'mon',
+      expect(api.setSlot).toHaveBeenCalledWith('2026-01-04', 'mon', 'diner',
         expect.objectContaining({ recipe_id: 1, freezer_item_id: 99 }))
     })
     expect(await screen.findByText('Uit de vriezer')).toBeInTheDocument()
@@ -387,13 +396,12 @@ describe('Planner freezer integration', () => {
 
   it('shows the "Gegeten" action for a freezer-linked day and consumes portions on confirm', async () => {
     const user = userEvent.setup()
-    api.getWeek.mockResolvedValue({
-      ...EMPTY_WEEK,
+    api.getWeek.mockResolvedValue(makeWeek({
       mon: {
-        week_start: '2026-01-05', day: 'mon', recipe_id: 1, locked: false, freezer_item_id: 99,
+        recipe_id: 1, locked: false, freezer_item_id: 99,
         freezer: { portions_remaining: 2, portions_total: 3, expires_at: '2026-01-15' },
       },
-    })
+    }))
     api.consumeFreezerItem.mockResolvedValue(null) // fully consumed
     renderPlanner()
     await screen.findByText('Uit de vriezer')
@@ -411,21 +419,20 @@ describe('Planner freezer integration', () => {
 
   it('regression: toggling lock on a freezer-linked day preserves freezer_item_id', async () => {
     const user = userEvent.setup()
-    api.getWeek.mockResolvedValue({
-      ...EMPTY_WEEK,
+    api.getWeek.mockResolvedValue(makeWeek({
       mon: {
-        week_start: '2026-01-05', day: 'mon', recipe_id: 1, locked: false, freezer_item_id: 99,
+        recipe_id: 1, locked: false, freezer_item_id: 99,
         freezer: { portions_remaining: 2, portions_total: 3, expires_at: '2026-01-15' },
       },
-    })
-    api.setDay.mockResolvedValue({})
+    }))
+    api.setSlot.mockResolvedValue({})
     renderPlanner()
     const mondayCard = (await screen.findByText('Chili')).closest('.rounded-xl')
 
-    const lockButton = within(mondayCard).getAllByRole('button')[0]
+    const lockButton = within(mondayCard).getByTitle('Vastzetten')
     await user.click(lockButton)
 
-    expect(api.setDay).toHaveBeenCalledWith('2026-01-05', 'mon',
+    expect(api.setSlot).toHaveBeenCalledWith('2026-01-04', 'mon', 'diner',
       expect.objectContaining({ recipe_id: 1, locked: true, freezer_item_id: 99 }))
   })
 })
@@ -481,7 +488,7 @@ describe('Planner suggestion re-roll', () => {
     await screen.findByText(/✨ A/)
     await user.click(screen.getByRole('button', { name: /Andere suggesties/ }))
 
-    expect(api.suggestWeek).toHaveBeenLastCalledWith('2026-01-05', false, [1])
+    expect(api.suggestWeek).toHaveBeenLastCalledWith('2026-01-04', false, [1])
     expect(await screen.findByText(/✨ B/)).toBeInTheDocument()
   })
 
@@ -496,7 +503,57 @@ describe('Planner suggestion re-roll', () => {
     const monCard = (await screen.findByText(/✨ A/)).closest('.rounded-xl')
     await user.click(within(monCard).getByTitle('Andere suggestie voor deze dag'))
 
-    expect(api.suggestDay).toHaveBeenCalledWith('2026-01-05', 'mon', false, [1])
+    expect(api.suggestDay).toHaveBeenCalledWith('2026-01-04', 'mon', false, [1])
     expect(await screen.findByText(/✨ B/)).toBeInTheDocument()
+  })
+})
+
+describe('Planner slots and portions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-01-05T12:00:00'))
+    api.getRecipes.mockResolvedValue([{ id: 1, name: 'Oats', tags: ['ontbijt'] }, { id: 2, name: 'Cake', is_baking: true }])
+    api.setSlot.mockResolvedValue({})
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('starts the week on Sunday and shows four slots per day', async () => {
+    api.getWeek.mockResolvedValue(EMPTY_WEEK)
+    renderPlanner()
+    const cards = (await screen.findAllByText(/^(Zondag|Maandag|Dinsdag|Woensdag|Donderdag|Vrijdag|Zaterdag)$/))
+    expect(cards.map(c => c.textContent)).toEqual(['Zondag', 'Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag', 'Zaterdag'])
+    expect(api.getWeek).toHaveBeenCalledWith('2026-01-04')
+    const monday = screen.getByText('Maandag').closest('.rounded-xl')
+    for (const label of ['Ontbijt', 'Lunch', 'Diner', 'Snack']) expect(within(monday).getByText(label)).toBeInTheDocument()
+  })
+
+  it('saves a changed portion for Rachel', async () => {
+    const week = EMPTY_WEEK
+    api.getWeek.mockResolvedValue({
+      ...week,
+      mon: { ...week.mon, ontbijt: { recipe_id: 1, recipe_name: 'Oats', portions_michael: 1, portions_rachel: 1, locked: false, sides: [] } },
+    })
+    const user = userEvent.setup()
+    renderPlanner()
+    await screen.findByText('Oats')
+    const slot = screen.getByTestId('slot-mon-ontbijt')
+    const input = within(slot).getByLabelText('Porties Rachel')
+    await user.clear(input)
+    await user.type(input, '0,75')
+    input.blur()
+    await waitFor(() => expect(api.setSlot).toHaveBeenCalledWith('2026-01-04', 'mon', 'ontbijt',
+      expect.objectContaining({ recipe_id: 1, portions_michael: 1, portions_rachel: 0.75 })))
+  })
+
+  it('allows a baking recipe for a snack slot', async () => {
+    api.getWeek.mockResolvedValue(EMPTY_WEEK)
+    const user = userEvent.setup()
+    renderPlanner()
+    await screen.findByText('Maandag')
+    await user.click(within(screen.getByTestId('slot-mon-snack')).getByText('+ Kies'))
+    const modal = (await screen.findByText('Kies snack — Maandag')).closest('.rounded-t-2xl')
+    await user.click(within(modal).getByText('Cake'))
+    expect(api.setSlot).toHaveBeenCalledWith('2026-01-04', 'mon', 'snack', expect.objectContaining({ recipe_id: 2 }))
   })
 })

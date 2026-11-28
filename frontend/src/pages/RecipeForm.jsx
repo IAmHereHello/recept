@@ -11,7 +11,16 @@ const EMPTY = {
   is_side_dish: false, is_baking: false,
   portions: '', is_freezable: true, freezer_months: '',
   image_path: null,
+  kcal_per_portion: '', protein_per_portion: '', source_url: '', tags: [],
   ingredients: [], steps: [],
+}
+
+const STANDARD_TAGS = ['ontbijt', 'lunch', 'diner', 'snack', 'meeneembaar-magnetron', 'meal-prep']
+
+function toNumberOrNull(v) {
+  if (v === '' || v == null) return null
+  const n = Number(String(v).replace(',', '.'))
+  return Number.isFinite(n) ? n : null
 }
 
 export function RecipeForm() {
@@ -37,7 +46,11 @@ export function RecipeForm() {
   useEffect(() => {
     if (isEdit) {
       api.getRecipe(id).then(r => {
-        setForm({ ...r, cook_time: r.cook_time ?? '', prep_time: r.prep_time ?? '', portions: r.portions ?? '', freezer_months: r.freezer_months ?? '' })
+        setForm({
+          ...r, cook_time: r.cook_time ?? '', prep_time: r.prep_time ?? '', portions: r.portions ?? '', freezer_months: r.freezer_months ?? '',
+          kcal_per_portion: r.kcal_per_portion ?? '', protein_per_portion: r.protein_per_portion ?? '',
+          source_url: r.source_url ?? '', tags: r.tags || [],
+        })
         setIngredientPhase('amounts')
         setEditorSteps(stepsFromApi(r.steps))
         setLoading(false)
@@ -47,6 +60,21 @@ export function RecipeForm() {
 
   function set(key, val) {
     setForm(f => ({ ...f, [key]: val }))
+  }
+
+  const [newTag, setNewTag] = useState('')
+
+  function toggleTag(tag) {
+    setForm(f => ({
+      ...f,
+      tags: (f.tags || []).includes(tag) ? f.tags.filter(t => t !== tag) : [...(f.tags || []), tag],
+    }))
+  }
+
+  function addCustomTag() {
+    const tag = newTag.trim().toLowerCase().split(/\s+/).join('-')
+    if (tag && !(form.tags || []).includes(tag)) setForm(f => ({ ...f, tags: [...(f.tags || []), tag] }))
+    setNewTag('')
   }
 
   function confirmIngredientNames() {
@@ -119,6 +147,10 @@ export function RecipeForm() {
         portions: form.portions ? Number(form.portions) : null,
         freezer_months: form.freezer_months ? Number(form.freezer_months) : null,
         image_path: form.image_path || null,
+        kcal_per_portion: toNumberOrNull(form.kcal_per_portion),
+        protein_per_portion: toNumberOrNull(form.protein_per_portion),
+        source_url: (form.source_url || '').trim() || null,
+        tags: form.tags || [],
         ingredients: form.ingredients.filter(i => i.name.trim()),
         steps: stepsToApi(editorSteps),
       }
@@ -243,6 +275,45 @@ export function RecipeForm() {
                 className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
             </div>
           )}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">kcal per portie</label>
+            <input type="number" min="0" step="any" value={form.kcal_per_portion} onChange={e => set('kcal_per_portion', e.target.value)}
+              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Eiwit per portie (g)</label>
+            <input type="number" min="0" step="any" value={form.protein_per_portion} onChange={e => set('protein_per_portion', e.target.value)}
+              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+          </div>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Bron-URL</label>
+          <input type="url" value={form.source_url} onChange={e => set('source_url', e.target.value)}
+            placeholder="https://..."
+            className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Tags</label>
+          <div className="flex flex-wrap gap-2">
+            {[...STANDARD_TAGS, ...(form.tags || []).filter(t => !STANDARD_TAGS.includes(t))].map(tag => {
+              const on = (form.tags || []).includes(tag)
+              return (
+                <button type="button" key={tag} onClick={() => toggleTag(tag)} aria-pressed={on}
+                  className={`text-xs px-2.5 py-1 rounded-full border transition ${on ? 'bg-green-600 border-green-600 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
+                  {tag}
+                </button>
+              )
+            })}
+          </div>
+          <div className="flex gap-2 mt-2">
+            <input value={newTag} onChange={e => setNewTag(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addCustomTag() } }}
+              placeholder="Andere tag..."
+              className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+            <button type="button" onClick={addCustomTag} className="text-sm text-green-600 font-medium px-2">Toevoegen</button>
+          </div>
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           <label className="flex items-center gap-2 text-sm cursor-pointer">

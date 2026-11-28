@@ -60,12 +60,18 @@ class RecipeIn(BaseModel):
     # "/uploads/<uuid>.<ext>" cover image, currently only populated by the URL
     # importer. A real cook-session photo overrides this in RecipeOut.cover_photo.
     image_path: Optional[str] = None
+    kcal_per_portion: Optional[float] = Field(None, ge=0)
+    protein_per_portion: Optional[float] = Field(None, ge=0)
+    source_url: Optional[str] = None
+    # None = leave the recipe's tags as they are (on update); a list replaces them.
+    tags: Optional[List[str]] = None
     ingredients: List[IngredientIn] = []
     steps: List[StepIn] = []
 
 
 class RecipeOut(RecipeIn):
     id: int
+    tags: List[str] = []
     created_at: str
     avg_rating: Optional[float] = None
     last_cooked: Optional[str] = None
@@ -205,12 +211,37 @@ class RatingIn(BaseModel):
         return v
 
 
-class MealPlanEntry(BaseModel):
-    week_start: str
-    day: Day
+class Slot(str, Enum):
+    ontbijt = "ontbijt"
+    lunch = "lunch"
+    diner = "diner"
+    snack = "snack"
+
+
+class PlanSlotIn(BaseModel):
     recipe_id: Optional[int] = None
+    portions_michael: float = Field(1, ge=0, le=20)
+    portions_rachel: float = Field(1, ge=0, le=20)
     locked: bool = False
     freezer_item_id: Optional[int] = None
+
+
+class PreferenceKind(str, Enum):
+    niet_eten = "niet_eten"
+    geleerd = "geleerd"
+
+
+class PreferenceWho(str, Enum):
+    michael = "michael"
+    rachel = "rachel"
+    beiden = "beiden"
+
+
+class PreferenceIn(BaseModel):
+    kind: PreferenceKind
+    text: str = Field(..., min_length=1)
+    who: Optional[PreferenceWho] = None
+    noted_on: Optional[str] = None  # ISO date; defaults to today
 
 
 class SuggestIn(BaseModel):

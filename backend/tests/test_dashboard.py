@@ -54,7 +54,7 @@ def test_status_reports_planned_recipe_for_today(client, monkeypatch):
     _freeze_today(monkeypatch, "2026-01-07")  # Wednesday
     recipe = make_recipe(client, name="Chili sin carne")
     client.put(
-        "/plan/2026-01-05/wed",
+        "/plan/2026-01-05/wed/diner",
         json={"week_start": "2026-01-05", "day": "wed", "recipe_id": recipe["id"], "locked": False},
     )
 

@@ -9,6 +9,7 @@ backend/*.db
 backend/backups/
 backend/.env
 backend/uploads/
+backend/backups/
 
 # Node
 frontend/node_modules/

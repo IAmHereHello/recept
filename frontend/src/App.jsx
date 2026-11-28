@@ -13,6 +13,9 @@ import { CookingMode } from './pages/CookingMode'
 import { Planner } from './pages/Planner'
 import { Vriezer } from './pages/Vriezer'
 import { Settings } from './pages/Settings'
+import { Importeren } from './pages/Importeren'
+import { Voorkeuren } from './pages/Voorkeuren'
+import { Overzicht } from './pages/Overzicht'
 import { Gewicht } from './pages/Gewicht'
 
 export default function App() {
@@ -30,6 +33,10 @@ export default function App() {
         <Route path="/vriezer" element={<Vriezer />} />
         <Route path="/gewicht" element={<Gewicht />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/importeren" element={<Importeren />} />
+        <Route path="/importeren/:soort" element={<Importeren />} />
+        <Route path="/voorkeuren" element={<Voorkeuren />} />
+        <Route path="/overzicht" element={<Overzicht />} />
       </Routes>
       <Nav />
       <ReviewGate />

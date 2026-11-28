@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -52,14 +52,106 @@ def get_db():
         conn.close()
 
 
+DEFAULT_NIET_ETEN = [
+    ("Geen schaal- en schelpdieren", "beiden"),
+    ("Geen bloemkool", "beiden"),
+    ("Geen spruitjes", "beiden"),
+    ("Maandag meeneembaar voor beiden", "beiden"),
+    ("Woensdag meeneembaar voor Michael", "michael"),
+]
+
+OLD_PLAN_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def _migrate_weekmenu(conn):
+    """Weekmenu support (kcal/eiwit/bron/tags on recipes, a 4-slot planner with
+    per-person portions, and the Voorkeuren lists). Purely additive: the old
+    meal_plan / meal_plan_sides tables are left untouched as a fallback; their
+    rows are copied once into plan_slots as the 'diner' slot of the same date."""
+    cols = [row[1] for row in conn.execute("PRAGMA table_info(recipes)").fetchall()]
+    if "kcal_per_portion" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN kcal_per_portion REAL")
+    if "protein_per_portion" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN protein_per_portion REAL")
+    if "source_url" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN source_url TEXT")
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS recipe_tags (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+            tag TEXT NOT NULL,
+            UNIQUE(recipe_id, tag)
+        )""")
+
+    if not _table_exists(conn, "plan_slots"):
+        conn.execute("""
+            CREATE TABLE plan_slots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT NOT NULL,
+                slot TEXT NOT NULL CHECK(slot IN ('ontbijt','lunch','diner','snack')),
+                recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+                portions_michael REAL NOT NULL DEFAULT 1,
+                portions_rachel REAL NOT NULL DEFAULT 1,
+                locked INTEGER NOT NULL DEFAULT 0,
+                freezer_item_id INTEGER REFERENCES freezer_items(id) ON DELETE SET NULL,
+                UNIQUE(date, slot)
+            )""")
+        conn.execute("""
+            CREATE TABLE plan_slot_sides (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT NOT NULL,
+                slot TEXT NOT NULL CHECK(slot IN ('ontbijt','lunch','diner','snack')),
+                recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+                UNIQUE(date, slot, recipe_id)
+            )""")
+
+        def _date_of(week_start, day):
+            return (date.fromisoformat(week_start) + timedelta(days=OLD_PLAN_DAYS.index(day))).isoformat()
+
+        for row in conn.execute(
+            "SELECT week_start, day, recipe_id, locked, freezer_item_id FROM meal_plan"
+        ).fetchall():
+            conn.execute(
+                """INSERT OR IGNORE INTO plan_slots (date, slot, recipe_id, locked, freezer_item_id)
+                   VALUES (?, 'diner', ?, ?, ?)""",
+                (_date_of(row[0], row[1]), row[2], row[3], row[4]),
+            )
+        for row in conn.execute("SELECT week_start, day, recipe_id FROM meal_plan_sides").fetchall():
+            conn.execute(
+                "INSERT OR IGNORE INTO plan_slot_sides (date, slot, recipe_id) VALUES (?, 'diner', ?)",
+                (_date_of(row[0], row[1]), row[2]),
+            )
+
+    if not _table_exists(conn, "preferences"):
+        conn.execute("""
+            CREATE TABLE preferences (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL CHECK(kind IN ('niet_eten','geleerd')),
+                text TEXT NOT NULL,
+                who TEXT CHECK(who IN ('michael','rachel','beiden')),
+                noted_on TEXT NOT NULL DEFAULT (date('now')),
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )""")
+        for text, who in DEFAULT_NIET_ETEN:
+            conn.execute(
+                "INSERT INTO preferences (kind, text, who) VALUES ('niet_eten', ?, ?)", (text, who)
+            )
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
-
-    # Weight tracker tables are new; back up an existing database once, right
-    # before they are first created, so the upgrade can always be undone.
+    # Safety net: copy an existing database once before a pending migration
+    # runs (the Pi auto-updates nightly and runs this on restart). One copy,
+    # even when several migrations are pending at the same start.
+    reasons = []
+    if not _table_exists(conn, "preferences"):
+        reasons.append("voor-weekmenu")
     if not _table_exists(conn, "weight_measurements"):
-        backup_db(conn, "voor-gewichtstracker")
+        reasons.append("voor-gewichtstracker")
+    if reasons:
+        backup_db(conn, "-".join(reasons))
 
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS recipes (
@@ -308,6 +400,18 @@ def init_db():
     # shown until someone has actually cooked and photographed the dish.
     if "image_path" not in cols:
         conn.execute("ALTER TABLE recipes ADD COLUMN image_path TEXT")
+
+    # All-or-nothing: if anything in the weekmenu migration fails, SQLite rolls
+    # the whole block back (DDL included) so it simply retries next start.
+    conn.commit()
+    conn.isolation_level = None
+    conn.execute("BEGIN")
+    try:
+        _migrate_weekmenu(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
 
     # Weight tracker (Gewicht page). Only new tables, no existing data touched.
     # One profile row per person, seeded once; kcal_target is meant to be set
