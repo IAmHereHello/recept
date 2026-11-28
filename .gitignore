@@ -8,6 +8,7 @@ backend/.pytest_cache/
 backend/*.db
 backend/.env
 backend/uploads/
+backend/backups/
 
 # Node
 frontend/node_modules/

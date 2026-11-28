@@ -16,18 +16,16 @@ def dashboard_status(conn: Connection = Depends(get_db)):
     # duplicating that estimate logic here.
     cooking = sessions.active_session(conn=conn)
 
-    # planner._today()/_week_start() are indirections the test suite already
-    # monkeypatches to freeze "today" — call them via the module object (not
-    # a bound import) so that still works for this endpoint too.
+    # planner._today() is an indirection the test suite already monkeypatches
+    # to freeze "today" — call it via the module object (not a bound import)
+    # so that still works for this endpoint too.
     today = planner._today()
-    week_start = planner._week_start(today.isoformat())
-    day = planner.DAYS[today.weekday()]
 
     planned = conn.execute(
         """SELECT r.id AS recipe_id, r.name AS recipe_name
-           FROM meal_plan mp JOIN recipes r ON r.id = mp.recipe_id
-           WHERE mp.week_start = ? AND mp.day = ?""",
-        (week_start, day)
+           FROM plan_slots ps JOIN recipes r ON r.id = ps.recipe_id
+           WHERE ps.date = ? AND ps.slot = 'diner'""",
+        (today.isoformat(),)
     ).fetchone()
 
     # estimated_remaining_seconds is the total time left for the whole cook

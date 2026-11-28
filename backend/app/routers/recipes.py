@@ -65,6 +65,37 @@ def _save_health(conn: Connection, recipe_id: int, result: dict) -> None:
     )
 
 
+STANDARD_TAGS = ["ontbijt", "lunch", "diner", "snack", "meeneembaar-magnetron", "meal-prep"]
+
+
+def normalize_tag(tag: str) -> str:
+    return "-".join((tag or "").strip().lower().split())
+
+
+def save_tags(conn: Connection, recipe_id: int, tags) -> None:
+    """Replace a recipe's tags. tags=None leaves them untouched."""
+    if tags is None:
+        return
+    conn.execute("DELETE FROM recipe_tags WHERE recipe_id = ?", (recipe_id,))
+    for tag in tags:
+        t = normalize_tag(tag)
+        if t:
+            conn.execute("INSERT OR IGNORE INTO recipe_tags (recipe_id, tag) VALUES (?, ?)", (recipe_id, t))
+
+
+def recipe_tags(conn: Connection, recipe_id: int) -> list[str]:
+    return [r["tag"] for r in conn.execute(
+        "SELECT tag FROM recipe_tags WHERE recipe_id = ? ORDER BY id", (recipe_id,)
+    ).fetchall()]
+
+
+@router.get("/tags")
+def list_tags(conn: Connection = Depends(get_db)):
+    """Standard tags first, then any other tag in use."""
+    used = [r["tag"] for r in conn.execute("SELECT DISTINCT tag FROM recipe_tags ORDER BY tag").fetchall()]
+    return STANDARD_TAGS + [t for t in used if t not in STANDARD_TAGS]
+
+
 def _fetch_recipe(conn: Connection, recipe_id: int) -> dict:
     row = conn.execute("SELECT * FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
     if not row:
@@ -97,6 +128,7 @@ def _fetch_recipe(conn: Connection, recipe_id: int) -> dict:
     r["cover_photo"] = photo["file_path"] if photo else r.get("image_path")
     r["health_grade"] = health_grade(r.get("health_score"))
     r["typical_cook_seconds"] = recipe_typical_seconds(conn, recipe_id)
+    r["tags"] = recipe_tags(conn, recipe_id)
     return r
 
 
@@ -109,10 +141,14 @@ def list_recipes(
     side_dish: bool | None = None,
     baking: bool | None = None,
     freezable: bool | None = None,
+    tag: str | None = None,
     conn: Connection = Depends(get_db),
 ):
     query = "SELECT id FROM recipes WHERE 1=1"
     params: list = []
+    if tag:
+        query += " AND id IN (SELECT recipe_id FROM recipe_tags WHERE tag = ?)"
+        params.append(normalize_tag(tag))
     if cuisine:
         query += " AND cuisine_type = ?"
         params.append(cuisine)
@@ -139,11 +175,11 @@ def list_recipes(
     return [_fetch_recipe(conn, row["id"]) for row in rows]
 
 
-@router.post("/", response_model=RecipeOut, status_code=201)
-def create_recipe(body: RecipeIn, conn: Connection = Depends(get_db)):
+def insert_recipe(conn: Connection, body: RecipeIn) -> int:
+    """Insert a recipe with its ingredients, steps and tags (no commit)."""
     cur = conn.execute(
-        "INSERT INTO recipes (name, description, cook_time, prep_time, difficulty, cuisine_type, is_vegetarian, is_vegan, is_side_dish, is_baking, portions, is_freezable, freezer_months, image_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (body.name, body.description, body.cook_time, body.prep_time, body.difficulty, body.cuisine_type, int(body.is_vegetarian), int(body.is_vegan), int(body.is_side_dish), int(body.is_baking), body.portions, int(body.is_freezable), body.freezer_months, body.image_path)
+        "INSERT INTO recipes (name, description, cook_time, prep_time, difficulty, cuisine_type, is_vegetarian, is_vegan, is_side_dish, is_baking, portions, is_freezable, freezer_months, image_path, kcal_per_portion, protein_per_portion, source_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (body.name, body.description, body.cook_time, body.prep_time, body.difficulty, body.cuisine_type, int(body.is_vegetarian), int(body.is_vegan), int(body.is_side_dish), int(body.is_baking), body.portions, int(body.is_freezable), body.freezer_months, body.image_path, body.kcal_per_portion, body.protein_per_portion, body.source_url)
     )
     recipe_id = cur.lastrowid
     for ing in body.ingredients:
@@ -156,6 +192,13 @@ def create_recipe(body: RecipeIn, conn: Connection = Depends(get_db)):
             "INSERT INTO steps (recipe_id, sort_order, description, wait_time_minutes, track) VALUES (?,?,?,?,?)",
             (recipe_id, step.sort_order, step.description, step.wait_time_minutes, step.track.value)
         )
+    save_tags(conn, recipe_id, body.tags)
+    return recipe_id
+
+
+@router.post("/", response_model=RecipeOut, status_code=201)
+def create_recipe(body: RecipeIn, conn: Connection = Depends(get_db)):
+    recipe_id = insert_recipe(conn, body)
     conn.commit()
     return _fetch_recipe(conn, recipe_id)
 
@@ -190,9 +233,10 @@ def get_recipe(recipe_id: int, conn: Connection = Depends(get_db)):
 def update_recipe(recipe_id: int, body: RecipeIn, conn: Connection = Depends(get_db)):
     existing = _fetch_recipe(conn, recipe_id)
     conn.execute(
-        "UPDATE recipes SET name=?, description=?, cook_time=?, prep_time=?, difficulty=?, cuisine_type=?, is_vegetarian=?, is_vegan=?, is_side_dish=?, is_baking=?, portions=?, is_freezable=?, freezer_months=?, image_path=? WHERE id=?",
-        (body.name, body.description, body.cook_time, body.prep_time, body.difficulty, body.cuisine_type, int(body.is_vegetarian), int(body.is_vegan), int(body.is_side_dish), int(body.is_baking), body.portions, int(body.is_freezable), body.freezer_months, body.image_path, recipe_id)
+        "UPDATE recipes SET name=?, description=?, cook_time=?, prep_time=?, difficulty=?, cuisine_type=?, is_vegetarian=?, is_vegan=?, is_side_dish=?, is_baking=?, portions=?, is_freezable=?, freezer_months=?, image_path=?, kcal_per_portion=?, protein_per_portion=?, source_url=? WHERE id=?",
+        (body.name, body.description, body.cook_time, body.prep_time, body.difficulty, body.cuisine_type, int(body.is_vegetarian), int(body.is_vegan), int(body.is_side_dish), int(body.is_baking), body.portions, int(body.is_freezable), body.freezer_months, body.image_path, body.kcal_per_portion, body.protein_per_portion, body.source_url, recipe_id)
     )
+    save_tags(conn, recipe_id, body.tags)
     # A replaced or removed cover image leaves its file orphaned on disk —
     # clean it up, same as delete_photo does (only our own /uploads files).
     old_image = existing.get("image_path")

@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 DB_PATH = Path(__file__).parent.parent / "receptapp.db"
@@ -19,9 +20,123 @@ def get_db():
         conn.close()
 
 
+def _table_exists(conn, name: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone() is not None
+
+
+def backup_db(conn, reason: str):
+    """Copy the whole database to backend/backups/receptapp-<time>-<reason>.db
+    before a migration touches it. Skipped for a brand-new (empty) database,
+    since there is nothing to lose yet. Returns the backup path or None."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone():
+        return None
+    backup_dir = Path(DB_PATH).parent / "backups"
+    backup_dir.mkdir(exist_ok=True)
+    dest_path = backup_dir / f"receptapp-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{reason}.db"
+    dest = sqlite3.connect(dest_path)
+    try:
+        conn.backup(dest)
+    finally:
+        dest.close()
+    return dest_path
+
+
+DEFAULT_NIET_ETEN = [
+    ("Geen schaal- en schelpdieren", "beiden"),
+    ("Geen bloemkool", "beiden"),
+    ("Geen spruitjes", "beiden"),
+    ("Maandag meeneembaar voor beiden", "beiden"),
+    ("Woensdag meeneembaar voor Michael", "michael"),
+]
+
+OLD_PLAN_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def _migrate_weekmenu(conn):
+    """Weekmenu support (kcal/eiwit/bron/tags on recipes, a 4-slot planner with
+    per-person portions, and the Voorkeuren lists). Purely additive: the old
+    meal_plan / meal_plan_sides tables are left untouched as a fallback; their
+    rows are copied once into plan_slots as the 'diner' slot of the same date."""
+    cols = [row[1] for row in conn.execute("PRAGMA table_info(recipes)").fetchall()]
+    if "kcal_per_portion" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN kcal_per_portion REAL")
+    if "protein_per_portion" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN protein_per_portion REAL")
+    if "source_url" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN source_url TEXT")
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS recipe_tags (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+            tag TEXT NOT NULL,
+            UNIQUE(recipe_id, tag)
+        )""")
+
+    if not _table_exists(conn, "plan_slots"):
+        conn.execute("""
+            CREATE TABLE plan_slots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT NOT NULL,
+                slot TEXT NOT NULL CHECK(slot IN ('ontbijt','lunch','diner','snack')),
+                recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+                portions_michael REAL NOT NULL DEFAULT 1,
+                portions_rachel REAL NOT NULL DEFAULT 1,
+                locked INTEGER NOT NULL DEFAULT 0,
+                freezer_item_id INTEGER REFERENCES freezer_items(id) ON DELETE SET NULL,
+                UNIQUE(date, slot)
+            )""")
+        conn.execute("""
+            CREATE TABLE plan_slot_sides (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT NOT NULL,
+                slot TEXT NOT NULL CHECK(slot IN ('ontbijt','lunch','diner','snack')),
+                recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+                UNIQUE(date, slot, recipe_id)
+            )""")
+
+        def _date_of(week_start, day):
+            return (date.fromisoformat(week_start) + timedelta(days=OLD_PLAN_DAYS.index(day))).isoformat()
+
+        for row in conn.execute(
+            "SELECT week_start, day, recipe_id, locked, freezer_item_id FROM meal_plan"
+        ).fetchall():
+            conn.execute(
+                """INSERT OR IGNORE INTO plan_slots (date, slot, recipe_id, locked, freezer_item_id)
+                   VALUES (?, 'diner', ?, ?, ?)""",
+                (_date_of(row[0], row[1]), row[2], row[3], row[4]),
+            )
+        for row in conn.execute("SELECT week_start, day, recipe_id FROM meal_plan_sides").fetchall():
+            conn.execute(
+                "INSERT OR IGNORE INTO plan_slot_sides (date, slot, recipe_id) VALUES (?, 'diner', ?)",
+                (_date_of(row[0], row[1]), row[2]),
+            )
+
+    if not _table_exists(conn, "preferences"):
+        conn.execute("""
+            CREATE TABLE preferences (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL CHECK(kind IN ('niet_eten','geleerd')),
+                text TEXT NOT NULL,
+                who TEXT CHECK(who IN ('michael','rachel','beiden')),
+                noted_on TEXT NOT NULL DEFAULT (date('now')),
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )""")
+        for text, who in DEFAULT_NIET_ETEN:
+            conn.execute(
+                "INSERT INTO preferences (kind, text, who) VALUES ('niet_eten', ?, ?)", (text, who)
+            )
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
+    # Safety net: copy the database before the weekmenu migration runs on an
+    # existing install (the Pi auto-updates nightly and runs this on restart).
+    if not _table_exists(conn, "preferences"):
+        backup_db(conn, "voor-weekmenu")
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS recipes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -270,5 +385,16 @@ def init_db():
     if "image_path" not in cols:
         conn.execute("ALTER TABLE recipes ADD COLUMN image_path TEXT")
 
+    # All-or-nothing: if anything in the weekmenu migration fails, SQLite rolls
+    # the whole block back (DDL included) so it simply retries next start.
     conn.commit()
+    conn.isolation_level = None
+    conn.execute("BEGIN")
+    try:
+        _migrate_weekmenu(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
     conn.close()

@@ -150,6 +150,7 @@ async def import_from_url(body: ImportUrlRequest):
     )
 
     if isinstance(recipe, dict):
+        recipe["source_url"] = body.url
         image_url = _extract_image_url(recipe_ld, full_html)
         if image_url:
             recipe["image_path"] = await download_image(image_url, base_url=body.url)

@@ -17,32 +17,35 @@ def _set_health_score(recipe_id, score):
     conn.close()
 
 
-def test_week_start_normalizes_any_weekday_to_monday(client):
+def test_week_start_normalizes_any_weekday_to_sunday(client):
     recipe = make_recipe(client)
     # 2026-01-07 is a Wednesday; the same week's Monday is 2026-01-05.
-    client.put("/plan/2026-01-07/wed", json={"week_start": "2026-01-07", "day": "wed", "recipe_id": recipe["id"], "locked": False})
+    client.put("/plan/2026-01-07/wed/diner", json={"week_start": "2026-01-07", "day": "wed", "recipe_id": recipe["id"], "locked": False})
 
     week_via_monday = client.get("/plan/2026-01-05").json()
     week_via_wednesday = client.get("/plan/2026-01-07").json()
 
     assert week_via_monday == week_via_wednesday
-    assert week_via_monday["wed"]["recipe_id"] == recipe["id"]
+    assert week_via_monday["wed"]["diner"]["recipe_id"] == recipe["id"]
 
 
 def test_get_week_empty_days_are_null(client):
     week = client.get("/plan/2026-01-05").json()
-    assert set(week.keys()) == {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
-    assert all(v is None for v in week.values())
+    assert list(week.keys()) == ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+    assert week["sun"]["date"] == "2026-01-04"  # weeks run Sunday..Saturday
+    assert week["sat"]["date"] == "2026-01-10"
+    for day in week.values():
+        assert all(day[slot] is None for slot in ["ontbijt", "lunch", "diner", "snack"])
 
 
 def test_set_and_clear_day(client):
     recipe = make_recipe(client)
-    client.put("/plan/2026-01-05/mon", json={"week_start": "2026-01-05", "day": "mon", "recipe_id": recipe["id"], "locked": False})
-    assert client.get("/plan/2026-01-05").json()["mon"]["recipe_id"] == recipe["id"]
+    client.put("/plan/2026-01-05/mon/diner", json={"week_start": "2026-01-05", "day": "mon", "recipe_id": recipe["id"], "locked": False})
+    assert client.get("/plan/2026-01-05").json()["mon"]["diner"]["recipe_id"] == recipe["id"]
 
-    resp = client.delete("/plan/2026-01-05/mon")
+    resp = client.delete("/plan/2026-01-05/mon/diner")
     assert resp.status_code == 204
-    assert client.get("/plan/2026-01-05").json()["mon"] is None
+    assert client.get("/plan/2026-01-05").json()["mon"]["diner"] is None
 
 
 def test_suggest_boosts_unrated_and_penalizes_recently_cooked(client):
@@ -69,7 +72,7 @@ def test_suggest_only_fills_empty_unlocked_days(client):
     a = make_recipe(client, name="A")
     make_recipe(client, name="B")
     ws = "2026-01-05"
-    client.put(f"/plan/{ws}/mon", json={"week_start": ws, "day": "mon", "recipe_id": a["id"], "locked": False})
+    client.put(f"/plan/{ws}/mon/diner", json={"week_start": ws, "day": "mon", "recipe_id": a["id"], "locked": False})
 
     suggestions = client.post(f"/plan/suggest/{ws}").json()
     assert "mon" not in suggestions  # already has a meal -> not re-suggested
@@ -82,11 +85,11 @@ def test_suggest_reroll_excludes_rejected_recipes(client):
     ws = "2026-01-05"
 
     first = client.post(f"/plan/suggest/{ws}").json()
-    mon_pick = first["mon"]["id"]
+    sun_pick = first["sun"]["id"]
 
-    rerolled = client.post(f"/plan/suggest/{ws}", json={"exclude_recipe_ids": [mon_pick]}).json()
-    assert rerolled["mon"]["id"] != mon_pick
-    assert mon_pick not in [s["id"] for s in rerolled.values() if s]
+    rerolled = client.post(f"/plan/suggest/{ws}", json={"exclude_recipe_ids": [sun_pick]}).json()
+    assert rerolled["sun"]["id"] != sun_pick
+    assert sun_pick not in [s["id"] for s in rerolled.values() if s]
 
 
 def test_suggest_day_rerolls_a_single_day(client):
@@ -108,7 +111,7 @@ def test_recent_plan_entry_penalises_like_a_cooldown(client):
     planned_before = make_recipe(client, name="Recent op menu")
     fresh = make_recipe(client, name="Nog niet gehad")
     # planned last week (within the 14-day cooldown window of the 2026-01-12 week)
-    client.put("/plan/2026-01-05/wed", json={"week_start": "2026-01-05", "day": "wed", "recipe_id": planned_before["id"], "locked": False})
+    client.put("/plan/2026-01-05/wed/diner", json={"week_start": "2026-01-05", "day": "wed", "recipe_id": planned_before["id"], "locked": False})
 
     suggestions = client.post("/plan/suggest/2026-01-12").json()
     order = [s["id"] for s in suggestions.values() if s]
@@ -150,7 +153,7 @@ def test_suggest_respects_locked_days(client):
     recipe_b = make_recipe(client, name="Recipe B")
     week_start = "2026-01-05"
 
-    client.put(f"/plan/{week_start}/mon", json={"week_start": week_start, "day": "mon", "recipe_id": recipe_a["id"], "locked": True})
+    client.put(f"/plan/{week_start}/mon/diner", json={"week_start": week_start, "day": "mon", "recipe_id": recipe_a["id"], "locked": True})
 
     suggestions = client.post(f"/plan/suggest/{week_start}").json()
     assert "mon" not in suggestions  # locked days are omitted, not overwritten
@@ -179,13 +182,13 @@ def test_suggest_boosts_freezer_item_nearing_expiry(client):
     }).json()
 
     suggestions = client.post(f"/plan/suggest/{week_start}").json()
-    assert suggestions["mon"]["from_freezer"] is True
-    assert suggestions["mon"]["freezer_item_id"] == item["id"]
-    assert suggestions["mon"]["portions_remaining"] == 3
-    assert suggestions["mon"]["id"] == freezer_recipe["id"]
+    assert suggestions["sun"]["from_freezer"] is True
+    assert suggestions["sun"]["freezer_item_id"] == item["id"]
+    assert suggestions["sun"]["portions_remaining"] == 3
+    assert suggestions["sun"]["id"] == freezer_recipe["id"]
 
     # remaining days fall back to normal scoring, tagged from_freezer False
-    other_days = [suggestions[d] for d in ["tue", "wed"] if suggestions[d]]
+    other_days = [suggestions[d] for d in ["mon", "tue"] if suggestions[d]]
     assert all(s["from_freezer"] is False for s in other_days)
 
 
@@ -197,7 +200,7 @@ def test_suggest_ignores_freezer_item_outside_window(client):
     })
 
     suggestions = client.post(f"/plan/suggest/{week_start}").json()
-    assert suggestions["mon"]["from_freezer"] is False
+    assert suggestions["sun"]["from_freezer"] is False
 
 
 def test_suggest_freezer_boost_respects_vegetarian_filter(client):
@@ -213,7 +216,7 @@ def test_suggest_freezer_boost_excludes_locked_recipe(client):
     week_start = "2026-01-05"
     recipe = make_recipe(client, name="Frozen Chili")
     client.post("/freezer/", json={"recipe_id": recipe["id"], "portions_total": 2, "expires_at": "2026-01-15"})
-    client.put(f"/plan/{week_start}/mon", json={"week_start": week_start, "day": "mon", "recipe_id": recipe["id"], "locked": True})
+    client.put(f"/plan/{week_start}/mon/diner", json={"week_start": week_start, "day": "mon", "recipe_id": recipe["id"], "locked": True})
 
     suggestions = client.post(f"/plan/suggest/{week_start}").json()
     assert "mon" not in suggestions
@@ -225,21 +228,21 @@ def test_set_day_with_freezer_item_reflected_in_get_week(client):
     recipe = make_recipe(client, name="Frozen Chili")
     item = client.post("/freezer/", json={"recipe_id": recipe["id"], "portions_total": 3}).json()
 
-    client.put(f"/plan/{week_start}/mon", json={
+    client.put(f"/plan/{week_start}/mon/diner", json={
         "week_start": week_start, "day": "mon", "recipe_id": recipe["id"],
         "locked": False, "freezer_item_id": item["id"],
     })
 
     week = client.get(f"/plan/{week_start}").json()
-    assert week["mon"]["freezer_item_id"] == item["id"]
-    assert week["mon"]["freezer"]["portions_remaining"] == 3
+    assert week["mon"]["diner"]["freezer_item_id"] == item["id"]
+    assert week["mon"]["diner"]["freezer"]["portions_remaining"] == 3
 
 
 def test_grocery_list_aggregates_ingredients_by_recipe(client, monkeypatch):
     _freeze_today(monkeypatch, "2026-01-05")
     recipe = make_recipe(client)
     week_start = "2026-01-05"
-    client.put(f"/plan/{week_start}/mon", json={"week_start": week_start, "day": "mon", "recipe_id": recipe["id"], "locked": False})
+    client.put(f"/plan/{week_start}/mon/diner", json={"week_start": week_start, "day": "mon", "recipe_id": recipe["id"], "locked": False})
 
     resp = client.post("/plan/grocery", json={"week_start": week_start})
     assert resp.status_code == 200
@@ -259,8 +262,8 @@ def test_grocery_list_excludes_past_days(client, monkeypatch):
     week_start = "2026-01-05"  # Monday
     past = make_recipe(client, name="Past Dish")
     future = make_recipe(client, name="Future Dish")
-    client.put(f"/plan/{week_start}/mon", json={"week_start": week_start, "day": "mon", "recipe_id": past["id"], "locked": False})
-    client.put(f"/plan/{week_start}/wed", json={"week_start": week_start, "day": "wed", "recipe_id": future["id"], "locked": False})
+    client.put(f"/plan/{week_start}/mon/diner", json={"week_start": week_start, "day": "mon", "recipe_id": past["id"], "locked": False})
+    client.put(f"/plan/{week_start}/wed/diner", json={"week_start": week_start, "day": "wed", "recipe_id": future["id"], "locked": False})
 
     # Freeze "today" to Wednesday of that week: Monday is in the past, Wednesday is not.
     _freeze_today(monkeypatch, "2026-01-07")
@@ -274,7 +277,7 @@ def test_grocery_list_excludes_past_days(client, monkeypatch):
 def test_grocery_list_excludes_all_days_of_a_fully_past_week(client, monkeypatch):
     week_start = "2026-01-05"
     recipe = make_recipe(client)
-    client.put(f"/plan/{week_start}/mon", json={"week_start": week_start, "day": "mon", "recipe_id": recipe["id"], "locked": False})
+    client.put(f"/plan/{week_start}/mon/diner", json={"week_start": week_start, "day": "mon", "recipe_id": recipe["id"], "locked": False})
 
     _freeze_today(monkeypatch, "2026-02-01")
 
@@ -295,13 +298,13 @@ def test_suggestions_exclude_side_dish_and_baking_recipes(client):
 
 def test_set_day_rejects_side_dish_as_main(client):
     side = make_recipe(client, name="Focaccia", is_side_dish=True)
-    resp = client.put("/plan/2026-01-05/mon", json={"week_start": "2026-01-05", "day": "mon", "recipe_id": side["id"], "locked": False})
+    resp = client.put("/plan/2026-01-05/mon/diner", json={"week_start": "2026-01-05", "day": "mon", "recipe_id": side["id"], "locked": False})
     assert resp.status_code == 400
 
 
 def test_set_day_rejects_baking_recipe_as_main(client):
     baking = make_recipe(client, name="Sourdough Bread", is_baking=True)
-    resp = client.put("/plan/2026-01-05/mon", json={"week_start": "2026-01-05", "day": "mon", "recipe_id": baking["id"], "locked": False})
+    resp = client.put("/plan/2026-01-05/mon/diner", json={"week_start": "2026-01-05", "day": "mon", "recipe_id": baking["id"], "locked": False})
     assert resp.status_code == 400
 
 
@@ -309,16 +312,16 @@ def test_add_and_remove_side_dish_for_a_day(client):
     week_start = "2026-01-05"
     side = make_recipe(client, name="Focaccia", is_side_dish=True)
 
-    resp = client.post(f"/plan/{week_start}/mon/sides", json={"recipe_id": side["id"]})
+    resp = client.post(f"/plan/{week_start}/mon/diner/sides", json={"recipe_id": side["id"]})
     assert resp.status_code == 201
 
     week = client.get(f"/plan/{week_start}").json()
-    assert week["mon"]["sides"] == [{"recipe_id": side["id"], "recipe_name": "Focaccia"}]
+    assert week["mon"]["diner"]["sides"] == [{"recipe_id": side["id"], "recipe_name": "Focaccia"}]
 
-    resp = client.delete(f"/plan/{week_start}/mon/sides/{side['id']}")
+    resp = client.delete(f"/plan/{week_start}/mon/diner/sides/{side['id']}")
     assert resp.status_code == 204
     week = client.get(f"/plan/{week_start}").json()
-    assert week["mon"] is None
+    assert week["mon"]["diner"] is None
 
 
 def test_multiple_side_dishes_per_day_allowed(client):
@@ -326,11 +329,11 @@ def test_multiple_side_dishes_per_day_allowed(client):
     side_a = make_recipe(client, name="Focaccia", is_side_dish=True)
     side_b = make_recipe(client, name="Green Salad", is_side_dish=True)
 
-    client.post(f"/plan/{week_start}/mon/sides", json={"recipe_id": side_a["id"]})
-    client.post(f"/plan/{week_start}/mon/sides", json={"recipe_id": side_b["id"]})
+    client.post(f"/plan/{week_start}/mon/diner/sides", json={"recipe_id": side_a["id"]})
+    client.post(f"/plan/{week_start}/mon/diner/sides", json={"recipe_id": side_b["id"]})
 
     week = client.get(f"/plan/{week_start}").json()
-    names = {s["recipe_name"] for s in week["mon"]["sides"]}
+    names = {s["recipe_name"] for s in week["mon"]["diner"]["sides"]}
     assert names == {"Focaccia", "Green Salad"}
 
 
@@ -338,36 +341,36 @@ def test_adding_same_side_dish_twice_is_a_noop(client):
     week_start = "2026-01-05"
     side = make_recipe(client, name="Focaccia", is_side_dish=True)
 
-    client.post(f"/plan/{week_start}/mon/sides", json={"recipe_id": side["id"]})
-    resp = client.post(f"/plan/{week_start}/mon/sides", json={"recipe_id": side["id"]})
+    client.post(f"/plan/{week_start}/mon/diner/sides", json={"recipe_id": side["id"]})
+    resp = client.post(f"/plan/{week_start}/mon/diner/sides", json={"recipe_id": side["id"]})
     assert resp.status_code == 201
 
     week = client.get(f"/plan/{week_start}").json()
-    assert len(week["mon"]["sides"]) == 1
+    assert len(week["mon"]["diner"]["sides"]) == 1
 
 
 def test_clear_day_also_clears_side_dishes(client):
     week_start = "2026-01-05"
     main = make_recipe(client, name="Main Course")
     side = make_recipe(client, name="Focaccia", is_side_dish=True)
-    client.put(f"/plan/{week_start}/mon", json={"week_start": week_start, "day": "mon", "recipe_id": main["id"], "locked": False})
-    client.post(f"/plan/{week_start}/mon/sides", json={"recipe_id": side["id"]})
+    client.put(f"/plan/{week_start}/mon/diner", json={"week_start": week_start, "day": "mon", "recipe_id": main["id"], "locked": False})
+    client.post(f"/plan/{week_start}/mon/diner/sides", json={"recipe_id": side["id"]})
 
-    resp = client.delete(f"/plan/{week_start}/mon")
+    resp = client.delete(f"/plan/{week_start}/mon/diner")
     assert resp.status_code == 204
 
     week = client.get(f"/plan/{week_start}").json()
-    assert week["mon"] is None
+    assert week["mon"]["diner"] is None
 
 
 def test_get_week_includes_sides_even_without_main_dish(client):
     week_start = "2026-01-05"
     side = make_recipe(client, name="Focaccia", is_side_dish=True)
-    client.post(f"/plan/{week_start}/mon/sides", json={"recipe_id": side["id"]})
+    client.post(f"/plan/{week_start}/mon/diner/sides", json={"recipe_id": side["id"]})
 
     week = client.get(f"/plan/{week_start}").json()
-    assert week["mon"]["recipe_id"] is None
-    assert week["mon"]["sides"] == [{"recipe_id": side["id"], "recipe_name": "Focaccia"}]
+    assert week["mon"]["diner"]["recipe_id"] is None
+    assert week["mon"]["diner"]["sides"] == [{"recipe_id": side["id"], "recipe_name": "Focaccia"}]
 
 
 def test_grocery_list_includes_side_dish_ingredients(client, monkeypatch):
@@ -376,7 +379,7 @@ def test_grocery_list_includes_side_dish_ingredients(client, monkeypatch):
     side = make_recipe(client, name="Focaccia", is_side_dish=True, ingredients=[
         {"name": "Flour", "amount": "500", "unit": "g", "sort_order": 0},
     ])
-    client.post(f"/plan/{week_start}/mon/sides", json={"recipe_id": side["id"]})
+    client.post(f"/plan/{week_start}/mon/diner/sides", json={"recipe_id": side["id"]})
 
     resp = client.post("/plan/grocery", json={"week_start": week_start})
     body = resp.json()
@@ -387,7 +390,7 @@ def test_grocery_list_includes_side_dish_ingredients(client, monkeypatch):
 def test_grocery_list_side_dish_excluded_on_past_day(client, monkeypatch):
     week_start = "2026-01-05"
     side = make_recipe(client, name="Focaccia", is_side_dish=True)
-    client.post(f"/plan/{week_start}/mon/sides", json={"recipe_id": side["id"]})
+    client.post(f"/plan/{week_start}/mon/diner/sides", json={"recipe_id": side["id"]})
 
     _freeze_today(monkeypatch, "2026-01-07")  # Wednesday: Monday is now in the past
 
@@ -407,8 +410,8 @@ def test_grocery_list_combines_same_ingredient_across_recipes(client, monkeypatc
         {"name": "gehakt", "amount": "0,75", "unit": "kg", "sort_order": 1},
         {"name": "Zout", "amount": None, "unit": "snufje", "sort_order": 2},
     ])
-    client.put(f"/plan/{week_start}/mon", json={"week_start": week_start, "day": "mon", "recipe_id": a["id"], "locked": False})
-    client.put(f"/plan/{week_start}/tue", json={"week_start": week_start, "day": "tue", "recipe_id": b["id"], "locked": False})
+    client.put(f"/plan/{week_start}/mon/diner", json={"week_start": week_start, "day": "mon", "recipe_id": a["id"], "locked": False})
+    client.put(f"/plan/{week_start}/tue/diner", json={"week_start": week_start, "day": "tue", "recipe_id": b["id"], "locked": False})
 
     items = client.post("/plan/grocery", json={"week_start": week_start}).json()["items"]
     by_name = {i["name"].lower(): i for i in items}
@@ -424,7 +427,7 @@ def test_grocery_list_counts_a_recipe_planned_twice(client, monkeypatch):
     week_start = "2026-01-05"
     recipe = make_recipe(client)
     for day in ("mon", "thu"):
-        client.put(f"/plan/{week_start}/{day}", json={"week_start": week_start, "day": day, "recipe_id": recipe["id"], "locked": False})
+        client.put(f"/plan/{week_start}/{day}/diner", json={"week_start": week_start, "day": day, "recipe_id": recipe["id"], "locked": False})
 
     items = client.post("/plan/grocery", json={"week_start": week_start}).json()["items"]
     assert {i["name"]: i["quantity"] for i in items} == {"Minced meat": "800 g", "Pasta": "1 kg"}

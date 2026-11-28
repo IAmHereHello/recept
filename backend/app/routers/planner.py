@@ -1,15 +1,19 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlite3 import Connection
 from datetime import date, timedelta
+from math import ceil
 from typing import Optional
 from app.database import get_db
 from app.health import grade as health_grade
 from app.grocery import combine as combine_groceries
-from app.models import MealPlanEntry, GroceryRequest, SideDishIn, SuggestIn
+from app.models import PlanSlotIn, GroceryRequest, SideDishIn, SuggestIn
 
 router = APIRouter(prefix="/plan", tags=["planner"])
 
-DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+# A planning week runs Sunday through Saturday.
+DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+SLOTS = ["ontbijt", "lunch", "diner", "snack"]
+MEAL_TAGS = set(SLOTS)
 COOLDOWN_DAYS = 14
 FREEZER_BOOST_WINDOW_DAYS = 14
 
@@ -20,9 +24,20 @@ HEALTH_WEIGHT = 0.75
 
 
 def _week_start(week_start: str) -> str:
-    """Normalize to Monday of the given week."""
-    d = date.fromisoformat(week_start)
-    return (d - timedelta(days=d.weekday())).isoformat()
+    """Normalize any date to the Sunday that starts its week."""
+    try:
+        d = date.fromisoformat(week_start)
+    except ValueError:
+        raise HTTPException(400, f"Ongeldige datum: {week_start!r} (gebruik JJJJ-MM-DD)")
+    return (d - timedelta(days=(d.weekday() + 1) % 7)).isoformat()
+
+
+def week_start_of(d: date) -> str:
+    return _week_start(d.isoformat())
+
+
+def day_key(d: date) -> str:
+    return DAYS[(d.weekday() + 1) % 7]
 
 
 def _today() -> date:
@@ -34,21 +49,36 @@ def _day_date(week_start: str, day: str) -> date:
     return date.fromisoformat(week_start) + timedelta(days=DAYS.index(day))
 
 
+def _check_day_slot(day: str, slot: str) -> None:
+    if day not in DAYS:
+        raise HTTPException(404, "Unknown day")
+    if slot not in SLOTS:
+        raise HTTPException(404, "Unknown slot")
+
+
 def _recent_planned_dates(conn: Connection, before: date, cutoff: date) -> dict[int, str]:
-    """recipe_id -> most recent meal_plan date that is on/after `cutoff` and
+    """recipe_id -> most recent planned dinner date on/after `cutoff` and
     strictly before `before`. A dish that was on the menu recently is treated
     like a real cook session for cooldown scoring — you presumably ate it.
     """
     out: dict[int, str] = {}
     for row in conn.execute(
-        "SELECT recipe_id, week_start, day FROM meal_plan WHERE recipe_id IS NOT NULL"
+        """SELECT recipe_id, MAX(date) AS d FROM plan_slots
+           WHERE recipe_id IS NOT NULL AND slot = 'diner' AND date >= ? AND date < ?
+           GROUP BY recipe_id""",
+        (cutoff.isoformat(), before.isoformat()),
     ).fetchall():
-        d = _day_date(row["week_start"], row["day"])
-        if cutoff <= d < before:
-            iso = d.isoformat()
-            if row["recipe_id"] not in out or iso > out[row["recipe_id"]]:
-                out[row["recipe_id"]] = iso
+        out[row["recipe_id"]] = row["d"]
     return out
+
+
+def _non_dinner_ids(conn: Connection) -> set[int]:
+    """Recipes tagged with a meal moment, but not 'diner' (e.g. only
+    'ontbijt'): never suggested for dinner. Untagged recipes stay eligible."""
+    tags: dict[int, set] = {}
+    for row in conn.execute("SELECT recipe_id, tag FROM recipe_tags").fetchall():
+        tags.setdefault(row["recipe_id"], set()).add(row["tag"])
+    return {rid for rid, t in tags.items() if (t & MEAL_TAGS) and "diner" not in t}
 
 
 def _score_recipes(conn: Connection, week_start: str) -> list[dict]:
@@ -56,6 +86,7 @@ def _score_recipes(conn: Connection, week_start: str) -> list[dict]:
     cutoff_date = ws_date - timedelta(days=COOLDOWN_DAYS)
     cutoff = cutoff_date.isoformat()
     recent_planned = _recent_planned_dates(conn, before=ws_date, cutoff=cutoff_date)
+    skip = _non_dinner_ids(conn)
     rows = conn.execute("""
         SELECT
             r.id,
@@ -76,6 +107,8 @@ def _score_recipes(conn: Connection, week_start: str) -> list[dict]:
     scored = []
     for row in rows:
         r = dict(row)
+        if r["id"] in skip:
+            continue
         score = r["avg_stars"] or 3.0
         if r["rating_count"] == 0:
             score += 0.5  # boost unrated (try new dishes)
@@ -96,17 +129,17 @@ def _score_recipes(conn: Connection, week_start: str) -> list[dict]:
 
 
 def sync_cooked_meal(conn: Connection, recipe_id: int, when: date) -> Optional[dict]:
-    """Reflect a just-cooked or retroactively-logged meal onto that day's plan.
+    """Reflect a just-cooked or retroactively-logged meal onto that day's dinner.
 
-    - locked day, or the day already holds this same recipe: no-op -> None
-    - empty day: fill it -> None
-    - a *different* unlocked meal already planned: leave it, return a conflict
-      dict so the caller can ask the user whether to overwrite
+    - locked dinner, or the dinner already holds this same recipe: no-op -> None
+    - empty dinner: fill it -> None
+    - a *different* unlocked dinner already planned: leave it, return a
+      conflict dict so the caller can ask the user whether to overwrite
     """
-    ws = (when - timedelta(days=when.weekday())).isoformat()
-    day = DAYS[when.weekday()]
+    ws = week_start_of(when)
+    day = day_key(when)
     row = conn.execute(
-        "SELECT recipe_id, locked FROM meal_plan WHERE week_start=? AND day=?", (ws, day)
+        "SELECT recipe_id, locked FROM plan_slots WHERE date=? AND slot='diner'", (when.isoformat(),)
     ).fetchone()
     if row and row["locked"]:
         return None
@@ -122,10 +155,10 @@ def sync_cooked_meal(conn: Connection, recipe_id: int, when: date) -> Optional[d
             "cooked_recipe_id": recipe_id, "cooked_recipe_name": _name(recipe_id),
         }
     conn.execute(
-        """INSERT INTO meal_plan (week_start, day, recipe_id, locked, freezer_item_id)
-           VALUES (?,?,?,0,NULL)
-           ON CONFLICT(week_start, day) DO UPDATE SET recipe_id=excluded.recipe_id""",
-        (ws, day, recipe_id),
+        """INSERT INTO plan_slots (date, slot, recipe_id, locked, freezer_item_id)
+           VALUES (?, 'diner', ?, 0, NULL)
+           ON CONFLICT(date, slot) DO UPDATE SET recipe_id=excluded.recipe_id""",
+        (when.isoformat(), recipe_id),
     )
     return None
 
@@ -148,58 +181,75 @@ def _freezer_candidates(conn: Connection, week_start: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def _sides_by_day(conn: Connection, week_start: str) -> dict[str, list]:
+def get_week_data(conn: Connection, ws: str) -> dict:
+    """{day: {"date": iso, "ontbijt": slot|None, "lunch": ..., "diner": ..., "snack": ...}}
+    in Sunday..Saturday order. A slot is None when it has no recipe and no sides."""
+    start = date.fromisoformat(ws)
+    end = (start + timedelta(days=6)).isoformat()
     rows = conn.execute(
-        """SELECT mps.day, mps.recipe_id, r.name AS recipe_name
-           FROM meal_plan_sides mps
-           JOIN recipes r ON r.id = mps.recipe_id
-           WHERE mps.week_start = ?
-           ORDER BY mps.id""",
-        (week_start,)
+        """SELECT ps.*, r.name AS recipe_name FROM plan_slots ps
+           LEFT JOIN recipes r ON r.id = ps.recipe_id
+           WHERE ps.date BETWEEN ? AND ?""",
+        (ws, end),
     ).fetchall()
-    by_day: dict[str, list] = {day: [] for day in DAYS}
-    for row in rows:
-        by_day[row["day"]].append({"recipe_id": row["recipe_id"], "recipe_name": row["recipe_name"]})
-    return by_day
+    side_rows = conn.execute(
+        """SELECT pss.date, pss.slot, pss.recipe_id, r.name AS recipe_name
+           FROM plan_slot_sides pss JOIN recipes r ON r.id = pss.recipe_id
+           WHERE pss.date BETWEEN ? AND ? ORDER BY pss.id""",
+        (ws, end),
+    ).fetchall()
+    slots = {(r["date"], r["slot"]): dict(r) for r in rows}
+    sides: dict[tuple, list] = {}
+    for s in side_rows:
+        sides.setdefault((s["date"], s["slot"]), []).append(
+            {"recipe_id": s["recipe_id"], "recipe_name": s["recipe_name"]}
+        )
 
-
-def _attach_freezer_info(conn: Connection, plan: dict) -> None:
-    for entry in plan.values():
-        if entry and entry.get("freezer_item_id"):
-            fi = conn.execute(
-                "SELECT portions_remaining, portions_total, expires_at FROM freezer_items WHERE id = ?",
-                (entry["freezer_item_id"],)
-            ).fetchone()
-            entry["freezer"] = dict(fi) if fi else None
+    result = {}
+    for i, day in enumerate(DAYS):
+        iso = (start + timedelta(days=i)).isoformat()
+        entry_day = {"date": iso}
+        for slot in SLOTS:
+            entry = slots.get((iso, slot))
+            slot_sides = sides.get((iso, slot), [])
+            if entry is None and not slot_sides:
+                entry_day[slot] = None
+                continue
+            e = entry or {
+                "date": iso, "slot": slot, "recipe_id": None, "recipe_name": None,
+                "portions_michael": 1, "portions_rachel": 1, "locked": 0, "freezer_item_id": None,
+            }
+            e.pop("id", None)
+            e["locked"] = bool(e["locked"])
+            e["sides"] = slot_sides
+            e["freezer"] = None
+            if e.get("freezer_item_id"):
+                fi = conn.execute(
+                    "SELECT portions_remaining, portions_total, expires_at FROM freezer_items WHERE id = ?",
+                    (e["freezer_item_id"],)
+                ).fetchone()
+                e["freezer"] = dict(fi) if fi else None
+            entry_day[slot] = e
+        result[day] = entry_day
+    return result
 
 
 @router.get("/{week_start}")
 def get_week(week_start: str, conn: Connection = Depends(get_db)):
-    ws = _week_start(week_start)
-    rows = conn.execute(
-        "SELECT * FROM meal_plan WHERE week_start = ? ORDER BY id", (ws,)
-    ).fetchall()
-    plan = {row["day"]: dict(row) for row in rows}
-    sides = _sides_by_day(conn, ws)
-    result = {}
-    for day in DAYS:
-        entry = plan.get(day)
-        if entry is None and not sides[day]:
-            result[day] = None
-        else:
-            result[day] = {**(entry or {"week_start": ws, "day": day, "recipe_id": None, "locked": False, "freezer_item_id": None}), "sides": sides[day]}
-    _attach_freezer_info(conn, result)
-    return result
+    return get_week_data(conn, _week_start(week_start))
 
 
-def _week_plan_state(conn: Connection, ws: str):
+def _week_dinner_state(conn: Connection, ws: str):
+    end = (date.fromisoformat(ws) + timedelta(days=6)).isoformat()
     rows = conn.execute(
-        "SELECT day, recipe_id, locked FROM meal_plan WHERE week_start = ?", (ws,)
+        "SELECT date, recipe_id, locked FROM plan_slots WHERE slot='diner' AND date BETWEEN ? AND ?",
+        (ws, end),
     ).fetchall()
-    locked_days = {r["day"] for r in rows if r["locked"]}
-    filled_days = {r["day"] for r in rows if r["recipe_id"] is not None}
-    # Everything already on this week's menu (locked or not) is off the table —
-    # you don't want the same dish suggested twice in one week.
+    to_day = {(date.fromisoformat(ws) + timedelta(days=i)).isoformat(): d for i, d in enumerate(DAYS)}
+    locked_days = {to_day[r["date"]] for r in rows if r["locked"]}
+    filled_days = {to_day[r["date"]] for r in rows if r["recipe_id"] is not None}
+    # Everything already on this week's dinner menu (locked or not) is off the
+    # table — you don't want the same dish suggested twice in one week.
     planned_recipe_ids = {r["recipe_id"] for r in rows if r["recipe_id"] is not None}
     return locked_days, filled_days, planned_recipe_ids
 
@@ -211,9 +261,10 @@ def suggest_week(
     body: Optional[SuggestIn] = None,
     conn: Connection = Depends(get_db),
 ):
+    """Dinner suggestions for every open day of the week."""
     ws = _week_start(week_start)
     exclude_ids = set(body.exclude_recipe_ids) if body else set()
-    locked_days, filled_days, planned_recipe_ids = _week_plan_state(conn, ws)
+    locked_days, filled_days, planned_recipe_ids = _week_dinner_state(conn, ws)
     # Only suggest for days that are neither locked nor already filled, so
     # re-rolling after applying a few suggestions only touches what's still open.
     open_days = [d for d in DAYS if d not in locked_days and d not in filled_days]
@@ -273,14 +324,14 @@ def suggest_day(
     body: Optional[SuggestIn] = None,
     conn: Connection = Depends(get_db),
 ):
-    """Re-roll a single day — the best-scoring recipe not already on this
-    week's menu and not in the caller's reject list. Normal scoring only
+    """Re-roll a single day's dinner — the best-scoring recipe not already on
+    this week's menu and not in the caller's reject list. Normal scoring only
     (freezer batches only surface via the full 'Suggesties' run)."""
     ws = _week_start(week_start)
     if day not in DAYS:
         raise HTTPException(404, "Unknown day")
     exclude_ids = set(body.exclude_recipe_ids) if body else set()
-    _, _, planned_recipe_ids = _week_plan_state(conn, ws)
+    _, _, planned_recipe_ids = _week_dinner_state(conn, ws)
 
     scored = _score_recipes(conn, ws)
     if vegetarian_only:
@@ -292,80 +343,129 @@ def suggest_day(
     return None
 
 
-@router.put("/{week_start}/{day}")
-def set_day(week_start: str, day: str, body: MealPlanEntry, conn: Connection = Depends(get_db)):
-    ws = _week_start(week_start)
-    if body.recipe_id is not None:
-        recipe = conn.execute(
-            "SELECT is_side_dish, is_baking FROM recipes WHERE id = ?", (body.recipe_id,)
-        ).fetchone()
-        if recipe and (recipe["is_side_dish"] or recipe["is_baking"]):
-            raise HTTPException(400, "This recipe is a side dish or baking recipe and cannot be used as a main dish")
+def check_slot_recipe(conn: Connection, slot: str, recipe_id: Optional[int]) -> Optional[str]:
+    """Error message if this recipe can't fill this slot, else None."""
+    if recipe_id is None:
+        return None
+    recipe = conn.execute(
+        "SELECT is_side_dish, is_baking FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+    if not recipe:
+        return "Recept niet gevonden"
+    if slot == "diner" and (recipe["is_side_dish"] or recipe["is_baking"]):
+        return "This recipe is a side dish or baking recipe and cannot be used as a main dish"
+    return None
+
+
+def upsert_slot(conn: Connection, iso: str, slot: str, body: PlanSlotIn) -> None:
     conn.execute(
-        """INSERT INTO meal_plan (week_start, day, recipe_id, locked, freezer_item_id)
-           VALUES (?,?,?,?,?)
-           ON CONFLICT(week_start, day) DO UPDATE SET recipe_id=excluded.recipe_id, locked=excluded.locked, freezer_item_id=excluded.freezer_item_id""",
-        (ws, day, body.recipe_id, int(body.locked), body.freezer_item_id)
+        """INSERT INTO plan_slots (date, slot, recipe_id, portions_michael, portions_rachel, locked, freezer_item_id)
+           VALUES (?,?,?,?,?,?,?)
+           ON CONFLICT(date, slot) DO UPDATE SET recipe_id=excluded.recipe_id,
+             portions_michael=excluded.portions_michael, portions_rachel=excluded.portions_rachel,
+             locked=excluded.locked, freezer_item_id=excluded.freezer_item_id""",
+        (iso, slot, body.recipe_id, body.portions_michael, body.portions_rachel, int(body.locked), body.freezer_item_id),
     )
-    conn.commit()
-    return {"week_start": ws, "day": day, "recipe_id": body.recipe_id, "locked": body.locked, "freezer_item_id": body.freezer_item_id}
 
 
-@router.delete("/{week_start}/{day}", status_code=204)
-def clear_day(week_start: str, day: str, conn: Connection = Depends(get_db)):
+@router.put("/{week_start}/{day}/{slot}")
+def set_slot(week_start: str, day: str, slot: str, body: PlanSlotIn, conn: Connection = Depends(get_db)):
     ws = _week_start(week_start)
-    conn.execute("DELETE FROM meal_plan WHERE week_start = ? AND day = ?", (ws, day))
-    conn.execute("DELETE FROM meal_plan_sides WHERE week_start = ? AND day = ?", (ws, day))
+    _check_day_slot(day, slot)
+    error = check_slot_recipe(conn, slot, body.recipe_id)
+    if error:
+        raise HTTPException(400, error)
+    iso = _day_date(ws, day).isoformat()
+    upsert_slot(conn, iso, slot, body)
+    conn.commit()
+    return {"week_start": ws, "day": day, "date": iso, "slot": slot, **body.model_dump()}
+
+
+@router.delete("/{week_start}/{day}/{slot}", status_code=204)
+def clear_slot(week_start: str, day: str, slot: str, conn: Connection = Depends(get_db)):
+    ws = _week_start(week_start)
+    _check_day_slot(day, slot)
+    iso = _day_date(ws, day).isoformat()
+    conn.execute("DELETE FROM plan_slots WHERE date = ? AND slot = ?", (iso, slot))
+    conn.execute("DELETE FROM plan_slot_sides WHERE date = ? AND slot = ?", (iso, slot))
     conn.commit()
 
 
-@router.post("/{week_start}/{day}/sides", status_code=201)
-def add_side_dish(week_start: str, day: str, body: SideDishIn, conn: Connection = Depends(get_db)):
+@router.post("/{week_start}/{day}/{slot}/sides", status_code=201)
+def add_side_dish(week_start: str, day: str, slot: str, body: SideDishIn, conn: Connection = Depends(get_db)):
     ws = _week_start(week_start)
+    _check_day_slot(day, slot)
+    iso = _day_date(ws, day).isoformat()
     conn.execute(
-        "INSERT OR IGNORE INTO meal_plan_sides (week_start, day, recipe_id) VALUES (?,?,?)",
-        (ws, day, body.recipe_id)
+        "INSERT OR IGNORE INTO plan_slot_sides (date, slot, recipe_id) VALUES (?,?,?)",
+        (iso, slot, body.recipe_id)
     )
     conn.commit()
     recipe = conn.execute("SELECT name FROM recipes WHERE id = ?", (body.recipe_id,)).fetchone()
-    return {"week_start": ws, "day": day, "recipe_id": body.recipe_id, "recipe_name": recipe["name"] if recipe else None}
+    return {"week_start": ws, "day": day, "slot": slot, "recipe_id": body.recipe_id, "recipe_name": recipe["name"] if recipe else None}
 
 
-@router.delete("/{week_start}/{day}/sides/{recipe_id}", status_code=204)
-def remove_side_dish(week_start: str, day: str, recipe_id: int, conn: Connection = Depends(get_db)):
+@router.delete("/{week_start}/{day}/{slot}/sides/{recipe_id}", status_code=204)
+def remove_side_dish(week_start: str, day: str, slot: str, recipe_id: int, conn: Connection = Depends(get_db)):
     ws = _week_start(week_start)
+    _check_day_slot(day, slot)
+    iso = _day_date(ws, day).isoformat()
     conn.execute(
-        "DELETE FROM meal_plan_sides WHERE week_start = ? AND day = ? AND recipe_id = ?",
-        (ws, day, recipe_id)
+        "DELETE FROM plan_slot_sides WHERE date = ? AND slot = ? AND recipe_id = ?",
+        (iso, slot, recipe_id)
     )
     conn.commit()
 
 
 @router.post("/grocery")
 def grocery_list(body: GroceryRequest, conn: Connection = Depends(get_db)):
-    ws = _week_start(body.week_start)
-    today = _today()
-    plan_rows = conn.execute(
-        "SELECT day, recipe_id FROM meal_plan WHERE week_start = ? AND recipe_id IS NOT NULL", (ws,)
-    ).fetchall()
-    plan_rows = [row for row in plan_rows if _day_date(ws, row["day"]) >= today]
+    """Shopping list for the rest of the week (today onwards), all slots.
 
-    side_rows = conn.execute(
-        "SELECT day, recipe_id FROM meal_plan_sides WHERE week_start = ?", (ws,)
+    Each recipe is bought in whole batches: the portions planned for it this
+    week (Michael + Rachel, summed over all its slots) divided by what one
+    batch yields, rounded up. So four meal-prep lunches from one 4-portion
+    recipe count once. Recipes without a known yield count once per slot.
+    Side dishes count once per slot."""
+    ws = _week_start(body.week_start)
+    today = _today().isoformat()
+    end = (date.fromisoformat(ws) + timedelta(days=6)).isoformat()
+    start = max(ws, today)
+
+    plan_rows = conn.execute(
+        """SELECT ps.recipe_id, ps.portions_michael, ps.portions_rachel, r.portions
+           FROM plan_slots ps JOIN recipes r ON r.id = ps.recipe_id
+           WHERE ps.date BETWEEN ? AND ?""",
+        (start, end),
     ).fetchall()
-    side_rows = [row for row in side_rows if _day_date(ws, row["day"]) >= today]
+    side_rows = conn.execute(
+        "SELECT recipe_id FROM plan_slot_sides WHERE date BETWEEN ? AND ?", (start, end)
+    ).fetchall()
+
+    per_recipe: dict[int, dict] = {}
+    for row in plan_rows:
+        p = per_recipe.setdefault(row["recipe_id"], {"portions": 0.0, "slots": 0, "yield": row["portions"]})
+        p["portions"] += (row["portions_michael"] or 0) + (row["portions_rachel"] or 0)
+        p["slots"] += 1
+    counts: dict[int, int] = {}
+    for rid, p in per_recipe.items():
+        if p["yield"]:
+            counts[rid] = max(1, ceil(p["portions"] / p["yield"] - 1e-9)) if p["portions"] > 0 else 0
+        else:
+            counts[rid] = p["slots"]
+    for row in side_rows:
+        counts[row["recipe_id"]] = counts.get(row["recipe_id"], 0) + 1
 
     grocery: dict[str, list] = {}  # recipe_name -> ingredients
-    meals: list[tuple[str, list[dict]]] = []  # one entry per planned meal
-    for row in [*plan_rows, *side_rows]:
-        recipe = conn.execute("SELECT name FROM recipes WHERE id = ?", (row["recipe_id"],)).fetchone()
-        if not recipe:
+    meals: list[tuple[str, list[dict]]] = []  # one entry per batch to cook
+    for rid, n in counts.items():
+        recipe = conn.execute("SELECT name FROM recipes WHERE id = ?", (rid,)).fetchone()
+        if not recipe or n <= 0:
             continue
         ingredients = [dict(i) for i in conn.execute(
             "SELECT name, amount, unit FROM ingredients WHERE recipe_id = ? ORDER BY sort_order",
-            (row["recipe_id"],)
+            (rid,)
         ).fetchall()]
         grocery[recipe["name"]] = ingredients
-        meals.append((recipe["name"], ingredients))
+        meals.extend([(recipe["name"], ingredients)] * n)
 
     return {"week_start": ws, "by_recipe": grocery, "items": combine_groceries(meals)}

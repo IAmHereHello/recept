@@ -15,9 +15,7 @@ export function PlanConflictDialog({ conflict, onClose }) {
   async function replace() {
     setBusy(true)
     try {
-      await api.setDay(conflict.week_start, conflict.day, {
-        week_start: conflict.week_start,
-        day: conflict.day,
+      await api.setSlot(conflict.week_start, conflict.day, 'diner', {
         recipe_id: conflict.cooked_recipe_id,
         locked: false,
       })
@@ -32,7 +30,7 @@ export function PlanConflictDialog({ conflict, onClose }) {
       <div className="bg-white rounded-2xl p-5 w-full max-w-sm">
         <h2 className="text-base font-bold text-gray-900 mb-2">Dag al gepland</h2>
         <p className="text-sm text-gray-600 mb-5">
-          {DAY_LABELS[conflict.day] || conflict.day} heeft al{' '}
+          {DAY_LABELS[conflict.day] || conflict.day} heeft als diner al{' '}
           <strong>{conflict.existing_recipe_name}</strong> op de planning. Vervangen door{' '}
           <strong>{conflict.cooked_recipe_name}</strong>?
         </p>

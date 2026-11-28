@@ -20,7 +20,7 @@ vi.mock('../lib/api', () => ({
     createSessionGroup: vi.fn(),
     healthReview: vi.fn(),
     logMeal: vi.fn(),
-    setDay: vi.fn(),
+    setSlot: vi.fn(),
     getPrintStatus: vi.fn(),
     printRecipe: vi.fn(),
   },
@@ -363,7 +363,7 @@ describe('RecipeDetail retroactive meal log', () => {
 
     expect(await screen.findByText('Dag al gepland')).toBeInTheDocument()
     await user.click(screen.getByText('Vervangen'))
-    expect(api.setDay).toHaveBeenCalledWith('2026-08-17', 'thu',
+    expect(api.setSlot).toHaveBeenCalledWith('2026-08-17', 'thu', 'diner',
       expect.objectContaining({ recipe_id: 1 }))
   })
 })

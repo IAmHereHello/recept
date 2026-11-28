@@ -71,11 +71,20 @@ export const api = {
     req('POST', `/plan/suggest/${weekStart}?vegetarian_only=${vegetarianOnly}`, { exclude_recipe_ids: excludeRecipeIds }),
   suggestDay: (weekStart, day, vegetarianOnly = false, excludeRecipeIds = []) =>
     req('POST', `/plan/suggest/${weekStart}/${day}?vegetarian_only=${vegetarianOnly}`, { exclude_recipe_ids: excludeRecipeIds }),
-  setDay: (weekStart, day, data) => req('PUT', `/plan/${weekStart}/${day}`, data),
-  clearDay: (weekStart, day) => req('DELETE', `/plan/${weekStart}/${day}`),
+  setSlot: (weekStart, day, slot, data) => req('PUT', `/plan/${weekStart}/${day}/${slot}`, data),
+  clearSlot: (weekStart, day, slot) => req('DELETE', `/plan/${weekStart}/${day}/${slot}`),
   getGroceries: (weekStart) => req('POST', '/plan/grocery', { week_start: weekStart }),
-  addSideDish: (weekStart, day, recipeId) => req('POST', `/plan/${weekStart}/${day}/sides`, { recipe_id: recipeId }),
-  removeSideDish: (weekStart, day, recipeId) => req('DELETE', `/plan/${weekStart}/${day}/sides/${recipeId}`),
+  addSideDish: (weekStart, day, slot, recipeId) => req('POST', `/plan/${weekStart}/${day}/${slot}/sides`, { recipe_id: recipeId }),
+  removeSideDish: (weekStart, day, slot, recipeId) => req('DELETE', `/plan/${weekStart}/${day}/${slot}/sides/${recipeId}`),
+
+  // Tags, preferences, JSON import and read-out (weekmenu)
+  getTags: () => req('GET', '/recipes/tags'),
+  getPreferences: () => req('GET', '/preferences/'),
+  createPreference: (data) => req('POST', '/preferences/', data),
+  updatePreference: (id, data) => req('PUT', `/preferences/${id}`, data),
+  deletePreference: (id) => req('DELETE', `/preferences/${id}`),
+  importJson: (kind, payload) => req('POST', `/import/json/${kind}`, payload),
+  getExport: (week) => req('GET', `/export${week ? `?week=${week}` : ''}`),
 
   // Import
   importUrl: (url) => req('POST', '/import/', { url }),

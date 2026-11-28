@@ -146,16 +146,16 @@ def test_deleting_freezer_item_detaches_meal_plan_day_without_deleting_it(client
     recipe = make_recipe(client)
     item = client.post("/freezer/", json={"recipe_id": recipe["id"], "portions_total": 2}).json()
 
-    client.put("/plan/2026-07-13/mon", json={
+    client.put("/plan/2026-07-13/mon/diner", json={
         "week_start": "2026-07-13", "day": "mon", "recipe_id": recipe["id"],
         "locked": False, "freezer_item_id": item["id"],
     })
     week = client.get("/plan/2026-07-13").json()
-    assert week["mon"]["freezer_item_id"] == item["id"]
+    assert week["mon"]["diner"]["freezer_item_id"] == item["id"]
 
     resp = client.delete(f"/freezer/{item['id']}")
     assert resp.status_code == 204
 
     week = client.get("/plan/2026-07-13").json()
-    assert week["mon"]["recipe_id"] == recipe["id"]
-    assert week["mon"]["freezer_item_id"] is None
+    assert week["mon"]["diner"]["recipe_id"] == recipe["id"]
+    assert week["mon"]["diner"]["freezer_item_id"] is None

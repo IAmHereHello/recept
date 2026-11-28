@@ -253,9 +253,43 @@ export function RecipeDetail() {
         )}
 
         {recipe.avg_rating && (
-          <div className="flex items-center gap-2 mb-4">
+          <div className="flex items-center gap-2 mb-1">
             <StarRating value={recipe.avg_rating} readonly size={5} />
             <span className="text-sm text-gray-500">{recipe.avg_rating.toFixed(1)}</span>
+          </div>
+        )}
+        {recipe.avg_rating && (
+          <p className="text-xs text-gray-500 mb-4" data-testid="rating-per-person">
+            {['michael', 'rachel'].map(u => {
+              const stars = sessions.flatMap(s => s.ratings).filter(r => r.user === u).map(r => r.stars)
+              const avg = stars.length ? (stars.reduce((a, b) => a + b, 0) / stars.length).toFixed(1).replace('.', ',') : '–'
+              return `${u === 'michael' ? 'Michael' : 'Rachel'}: ${avg}`
+            }).join(' · ')}
+          </p>
+        )}
+
+        {(recipe.kcal_per_portion != null || recipe.protein_per_portion != null || recipe.tags?.length > 0 || recipe.source_url) && (
+          <div className="mb-4 space-y-2">
+            {(recipe.kcal_per_portion != null || recipe.protein_per_portion != null) && (
+              <p className="text-sm text-gray-700">
+                Per portie:{' '}
+                {recipe.kcal_per_portion != null && <span>{Math.round(recipe.kcal_per_portion)} kcal</span>}
+                {recipe.kcal_per_portion != null && recipe.protein_per_portion != null && ' · '}
+                {recipe.protein_per_portion != null && <span>{String(recipe.protein_per_portion).replace('.', ',')} g eiwit</span>}
+              </p>
+            )}
+            {recipe.tags?.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {recipe.tags.map(t => (
+                  <span key={t} className="text-xs bg-green-50 text-green-700 px-2 py-0.5 rounded-full">{t}</span>
+                ))}
+              </div>
+            )}
+            {recipe.source_url && (
+              <a href={recipe.source_url} target="_blank" rel="noreferrer" className="text-xs text-gray-500 underline break-all">
+                Bron: {recipe.source_url}
+              </a>
+            )}
           </div>
         )}
 

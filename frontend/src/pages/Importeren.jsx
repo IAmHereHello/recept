@@ -1,0 +1,176 @@
+import { useState } from 'react'
+import { Link, NavLink, useParams } from 'react-router-dom'
+import { api } from '../lib/api'
+import { CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
+
+// One textarea + one button per kind, so Claude (in Chrome) can paste a whole
+// recipe / week plan as JSON instead of filling the form field by field.
+const KINDS = {
+  recept: {
+    label: 'Recept',
+    help: 'Eén recept-object, een lijst recepten, of {"recepten": [...]}. Bestaat de titel al, dan wordt het bestaande recept gebruikt.',
+    example: {
+      titel: 'Kip teriyaki met rijst',
+      beschrijving: 'Snelle doordeweekse schotel.',
+      porties: 4,
+      kcal_per_portie: 610,
+      eiwit_per_portie: 42,
+      tijd_min: 35,
+      tags: ['diner', 'meal-prep', 'meeneembaar-magnetron'],
+      bron_url: 'https://www.voorbeeld.nl/kip-teriyaki',
+      ingredienten: [
+        { naam: 'kipdijfilet', hoeveelheid: 600, eenheid: 'g' },
+        { naam: 'zilvervliesrijst', hoeveelheid: 300, eenheid: 'g' },
+        { naam: 'sojasaus', hoeveelheid: 4, eenheid: 'el' },
+      ],
+      stappen: ['Kook de rijst.', { tekst: 'Marineer de kip.', wachttijd_min: 15 }, 'Bak de kip en serveer.'],
+    },
+  },
+  planning: {
+    label: 'Weekplanning',
+    help: 'Een week loopt van zondag t/m zaterdag. Per dag de vakken ontbijt, lunch, diner, snack met porties voor Michael en Rachel. Vastgezette vakken worden niet aangepast.',
+    example: {
+      week_start: '2026-11-29',
+      dagen: [
+        {
+          datum: '2026-11-29',
+          ontbijt: { recept: 'Overnight oats', michael: 1, rachel: 0.75 },
+          diner: { recept: 'Kip teriyaki met rijst', michael: 1.5, rachel: 1, bijgerechten: [] },
+        },
+        { datum: '2026-11-30', lunch: { recept: 'Kip teriyaki met rijst', michael: 1, rachel: 1 } },
+      ],
+    },
+  },
+  beoordelingen: {
+    label: 'Beoordelingen',
+    help: 'Sterren per persoon, 1 t/m 5 in stappen van 0,5, voor een recept op de dag dat het gegeten is.',
+    example: {
+      beoordelingen: [{ recept: 'Kip teriyaki met rijst', datum: '2026-11-24', michael: 4, rachel: 3.5 }],
+    },
+  },
+  voorkeuren: {
+    label: 'Voorkeuren',
+    help: 'soort is "niet_eten" (harde regel) of "geleerd" (zachte voorkeur). wie is michael, rachel of beiden.',
+    example: {
+      voorkeuren: [{ soort: 'geleerd', tekst: 'Rachel: vindt koriander te overheersend', wie: 'rachel', datum: '2026-11-28' }],
+    },
+  },
+}
+
+function ResultList({ title, items }) {
+  if (!items?.length) return null
+  return (
+    <div className="mt-2">
+      <div className="text-xs font-semibold uppercase tracking-wide opacity-70">{title}</div>
+      <ul className="list-disc pl-5 text-sm">
+        {items.map((t, i) => <li key={i}>{t}</li>)}
+      </ul>
+    </div>
+  )
+}
+
+export function Importeren() {
+  const { soort = 'recept' } = useParams()
+  const kind = KINDS[soort] ? soort : 'recept'
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState(null)
+
+  async function doImport() {
+    setResult(null)
+    let payload
+    try {
+      payload = JSON.parse(text)
+    } catch (e) {
+      setResult({ ok: false, samenvatting: 'Ongeldige JSON, niets geïmporteerd.', fouten: [e.message] })
+      return
+    }
+    setBusy(true)
+    try {
+      setResult(await api.importJson(kind, payload))
+    } catch (e) {
+      setResult({ ok: false, samenvatting: 'Importeren mislukt, niets geïmporteerd.', fouten: [e.message] })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const recipeLinks = (result?.items || []).filter(i => i.url)
+
+  return (
+    <div className="w-full p-4 pb-28 max-w-lg mx-auto">
+      <h1 className="text-2xl font-bold text-gray-900 mt-4 mb-4">Importeren</h1>
+
+      <div className="flex gap-2 mb-4 flex-wrap">
+        {Object.entries(KINDS).map(([key, k]) => (
+          <NavLink
+            key={key}
+            to={`/importeren/${key}`}
+            onClick={() => { setResult(null); setText('') }}
+            className={() => `px-3 py-1.5 rounded-full text-sm border transition ${key === kind ? 'bg-green-600 border-green-600 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+          >
+            {k.label}
+          </NavLink>
+        ))}
+      </div>
+
+      <p className="text-sm text-gray-600 mb-2">{KINDS[kind].help}</p>
+      <textarea
+        id="import-json"
+        aria-label={`JSON ${KINDS[kind].label}`}
+        value={text}
+        onChange={e => setText(e.target.value)}
+        rows={14}
+        spellCheck={false}
+        placeholder={JSON.stringify(KINDS[kind].example, null, 2)}
+        className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-green-500"
+      />
+      <div className="flex gap-2 mt-2">
+        <button
+          id="import-button"
+          onClick={doImport}
+          disabled={busy || !text.trim()}
+          className="flex items-center gap-2 bg-green-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition"
+        >
+          {busy && <Loader2 size={14} className="animate-spin" />} Importeren
+        </button>
+        <button
+          onClick={() => { setText(JSON.stringify(KINDS[kind].example, null, 2)); setResult(null) }}
+          className="px-3 py-2.5 rounded-xl text-sm text-gray-600 border border-gray-200 hover:bg-gray-50"
+        >
+          Voorbeeld invullen
+        </button>
+      </div>
+
+      {result && (
+        <div
+          id="import-result"
+          data-import-status={result.ok ? 'ok' : 'fout'}
+          role="status"
+          className={`mt-4 rounded-xl border p-3 ${result.ok ? 'bg-green-50 border-green-200 text-green-800' : 'bg-red-50 border-red-200 text-red-800'}`}
+        >
+          <div className="flex items-center gap-2 font-semibold text-sm">
+            {result.ok ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+            {result.samenvatting}
+          </div>
+          <ResultList title="Fouten" items={result.fouten} />
+          <ResultList title="Aangemaakt" items={result.aangemaakt} />
+          <ResultList title="Bestond al (bestaande gebruikt)" items={result.bestaand} />
+          <ResultList title="Bijgewerkt" items={result.bijgewerkt} />
+          <ResultList title="Overgeslagen" items={result.overgeslagen} />
+          <ResultList title="Waarschuwingen" items={result.waarschuwingen} />
+          {recipeLinks.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {recipeLinks.map(i => (
+                <Link key={i.id} to={i.url} className="text-sm underline">{i.titel}</Link>
+              ))}
+            </div>
+          )}
+          {result.ok && kind === 'planning' && result.week_start && (
+            <Link to="/plan" className="mt-2 inline-block text-sm underline">Naar de planner</Link>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
