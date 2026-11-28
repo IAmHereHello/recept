@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { api } from '../lib/api'
 import { getUser } from '../lib/user'
+import { InlineConfirm } from '../components/InlineConfirm'
 import { Scale, X, Pencil, Trash2, Plus, UserCog, TriangleAlert, Check } from 'lucide-react'
 
 // Fixed colors per person, used in the chart and the person cards.
@@ -161,6 +162,7 @@ export function Gewicht() {
   const [view, setView] = useState('beide') // 'beide' | 'michael' | 'rachel'
   const [weighModal, setWeighModal] = useState(null) // { id?, person, date, kg, error }
   const [profileModal, setProfileModal] = useState(null) // { person, ...fields }
+  const [deleteId, setDeleteId] = useState(null) // measurement asking "verwijderen?"
 
   useEffect(() => { load() }, [])
 
@@ -171,48 +173,42 @@ export function Gewicht() {
   const nameOf = person => data?.people.find(p => p.person === person)?.name ?? person
 
   function openWeigh(person) {
-    setWeighModal({ person: person || getUser() || 'michael', date: localTodayISO(), kg: '', error: null })
+    setWeighModal({ person: person || getUser() || 'michael', date: localTodayISO(), kg: '', error: null, conflict: null })
   }
 
   function openEdit(person, m) {
-    setWeighModal({ id: m.id, person, date: m.measured_on, kg: String(m.weight_kg).replace('.', ','), error: null })
+    setWeighModal({ id: m.id, person, date: m.measured_on, kg: String(m.weight_kg).replace('.', ','), error: null, conflict: null })
   }
 
-  async function submitWeigh() {
+  // overwrite=true is only sent after the in-page "overschrijven?" question
+  // (no browser confirm(): Claude in Chrome gets stuck on native dialogs).
+  async function submitWeigh(overwrite = false) {
     const kg = parseKg(weighModal.kg)
     if (kg == null || kg < WEIGHT_MIN || kg > WEIGHT_MAX) {
-      setWeighModal(w => ({ ...w, error: `Vul een gewicht in tussen ${WEIGHT_MIN} en ${WEIGHT_MAX} kg` }))
+      setWeighModal(w => ({ ...w, error: `Vul een gewicht in tussen ${WEIGHT_MIN} en ${WEIGHT_MAX} kg`, conflict: null }))
       return
     }
     if (!weighModal.date || weighModal.date > localTodayISO()) {
-      setWeighModal(w => ({ ...w, error: 'Kies een datum vandaag of eerder' }))
+      setWeighModal(w => ({ ...w, error: 'Kies een datum vandaag of eerder', conflict: null }))
       return
     }
-    const body = { measured_on: weighModal.date, weight_kg: kg }
-    const send = overwrite => (weighModal.id
-      ? api.updateWeight(weighModal.id, { ...body, overwrite })
-      : api.addWeight(weighModal.person, { ...body, overwrite }))
+    const body = { measured_on: weighModal.date, weight_kg: kg, overwrite }
     try {
-      try {
-        await send(false)
-      } catch (e) {
-        if (e.status !== 409) throw e
-        const ex = e.detail.existing
-        const ok = confirm(
-          `${nameOf(weighModal.person)} heeft deze week al een meting: ${fmtKg(ex.weight_kg)} kg op ${fmtDate(ex.measured_on)}. Overschrijven met ${fmtKg(kg)} kg?`
-        )
-        if (!ok) return
-        await send(true)
-      }
+      if (weighModal.id) await api.updateWeight(weighModal.id, body)
+      else await api.addWeight(weighModal.person, body)
       setWeighModal(null)
       await load()
     } catch (e) {
-      setWeighModal(w => ({ ...w, error: e.message }))
+      if (e.status === 409 && !overwrite) {
+        setWeighModal(w => ({ ...w, error: null, conflict: { existing: e.detail.existing, kg } }))
+        return
+      }
+      setWeighModal(w => ({ ...w, error: e.message, conflict: null }))
     }
   }
 
-  async function deleteMeasurement(person, m) {
-    if (!confirm(`Meting van ${nameOf(person)} op ${fmtDate(m.measured_on)} (${fmtKg(m.weight_kg)} kg) verwijderen?`)) return
+  async function deleteMeasurement(m) {
+    setDeleteId(null)
     await api.deleteWeight(m.id)
     await load()
   }
@@ -347,6 +343,15 @@ export function Gewicht() {
                       <summary className="text-xs text-gray-500 cursor-pointer">Alle metingen ({p.measurements.length})</summary>
                       <ul className="mt-2 divide-y divide-gray-100">
                         {[...p.measurements].reverse().map(m => (
+                          deleteId === m.id ? (
+                            <li key={m.id} className="py-1.5">
+                              <InlineConfirm
+                                text={`Meting van ${p.name} op ${fmtDate(m.measured_on)} (${fmtKg(m.weight_kg)} kg) verwijderen?`}
+                                onConfirm={() => deleteMeasurement(m)}
+                                onCancel={() => setDeleteId(null)}
+                              />
+                            </li>
+                          ) : (
                           <li key={m.id} className="flex items-center justify-between py-1.5 text-sm">
                             <span className="text-gray-600">{fmtDate(m.measured_on, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
                             <span className="flex items-center gap-1">
@@ -354,11 +359,12 @@ export function Gewicht() {
                               <button onClick={() => openEdit(p.person, m)} className="p-1 text-gray-400 hover:text-gray-600" aria-label="Meting corrigeren">
                                 <Pencil size={12} />
                               </button>
-                              <button onClick={() => deleteMeasurement(p.person, m)} className="p-1 text-gray-400 hover:text-red-500" aria-label="Meting verwijderen">
+                              <button onClick={() => setDeleteId(m.id)} className="p-1 text-gray-400 hover:text-red-500" aria-label="Meting verwijderen">
                                 <Trash2 size={12} />
                               </button>
                             </span>
                           </li>
+                          )
                         ))}
                       </ul>
                     </details>
@@ -390,17 +396,25 @@ export function Gewicht() {
               <div>
                 <label htmlFor="weigh-date" className="block text-sm font-medium text-gray-700 mb-1">Datum</label>
                 <input id="weigh-date" type="date" max={localTodayISO()} value={weighModal.date}
-                  onChange={e => setWeighModal(w => ({ ...w, date: e.target.value, error: null }))} className={inputCls} />
+                  onChange={e => setWeighModal(w => ({ ...w, date: e.target.value, error: null, conflict: null }))} className={inputCls} />
               </div>
               <div>
                 <label htmlFor="weigh-kg" className="block text-sm font-medium text-gray-700 mb-1">Gewicht (kg)</label>
                 <input id="weigh-kg" type="text" inputMode="decimal" placeholder="bv. 82,4" value={weighModal.kg}
-                  onChange={e => setWeighModal(w => ({ ...w, kg: e.target.value, error: null }))} className={inputCls} autoFocus />
+                  onChange={e => setWeighModal(w => ({ ...w, kg: e.target.value, error: null, conflict: null }))} className={inputCls} autoFocus />
               </div>
             </div>
             <p className="text-[11px] text-gray-400">Eén meting per week (zondag t/m zaterdag). Vergeten? Kies de juiste datum.</p>
             {weighModal.error && <p className="text-sm text-red-600">{weighModal.error}</p>}
-            <button onClick={submitWeigh} disabled={!weighModal.kg}
+            {weighModal.conflict && (
+              <InlineConfirm
+                text={`${nameOf(weighModal.person)} heeft deze week al een meting: ${fmtKg(weighModal.conflict.existing.weight_kg)} kg op ${fmtDate(weighModal.conflict.existing.measured_on)}. Overschrijven met ${fmtKg(weighModal.conflict.kg)} kg?`}
+                confirmLabel="Ja, overschrijven"
+                onConfirm={() => submitWeigh(true)}
+                onCancel={() => setWeighModal(w => ({ ...w, conflict: null }))}
+              />
+            )}
+            <button onClick={() => submitWeigh(false)} disabled={!weighModal.kg}
               className="w-full bg-green-600 text-white py-2.5 rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition">
               Opslaan
             </button>

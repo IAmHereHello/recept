@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
-import { InlineConfirm } from './Punten'
+import { InlineConfirm } from '../components/InlineConfirm'
 import { ArrowLeft, Trash2, Plus } from 'lucide-react'
 
 const cell = 'border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500'
