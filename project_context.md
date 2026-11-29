@@ -60,6 +60,7 @@ ReceptApp/
 │           ├── points.py        # Punten: team points, automatic weigh/bonus/streak points, milestones, JSON import
 │           ├── home.py          # GET /home: points summary, Saturday weigh reminder, today, fitness, open shopping lines
 │           ├── fitness.py       # Fitness tracker: schemas (import + bijwerken), live workout log, Sportschool points, history, oefenvoorkeuren, export part
+│           ├── cook_plan.py     # Kookplan: cook/prep moments with portion division, import, links vriezerplan reminders, 21:00 prep push (tick job)
 │           └── freezer_plan.py  # Vriezerplan: invriezen/uithalen reminders, auto from planner freezer links, import, push subscriptions, minute loop (tick)
 └── frontend/
     ├── vite.config.js

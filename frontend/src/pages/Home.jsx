@@ -5,7 +5,8 @@ import { getUser } from '../lib/user'
 import { fmtKg, fmtDate, lostText } from '../lib/format'
 import { localTodayISO, parseKg } from './Gewicht'
 import { PointEntrySheet } from '../components/PointEntrySheet'
-import { Trophy, Plus, Scale, ChefHat, Play, Calendar, Dumbbell, ShoppingCart, ChevronRight, Snowflake } from 'lucide-react'
+import { CookMoment } from '../components/CookPlan'
+import { Trophy, Plus, Scale, ChefHat, Play, Calendar, Dumbbell, ShoppingCart, ChevronRight, Snowflake, CookingPot, Moon } from 'lucide-react'
 
 const NAMES = { michael: 'Michael', rachel: 'Rachel' }
 const COLORS = { michael: '#16a34a', rachel: '#9333ea' }
@@ -59,6 +60,14 @@ export function Home() {
           {data.weeg_herinnering && <WeighReminder reminder={data.weeg_herinnering} onSaved={load} />}
           {data.vriezer && <FreezerCard block={data.vriezer} user={user} onChanged={load} />}
           <TodayCard menu={data.menu} user={user} />
+          {data.kookplan?.koken?.length > 0 && (
+            <CookPlanCard title="Vandaag koken & preppen" icon={<CookingPot size={18} className="text-green-600" />}
+              items={data.kookplan.koken} user={user} onChanged={load} testId="home-cookplan" />
+          )}
+          {data.kookplan?.klaarzetten?.length > 0 && (
+            <CookPlanCard title="Klaarzetten voor morgen" icon={<Moon size={18} className="text-indigo-500" />}
+              items={data.kookplan.klaarzetten} user={user} onChanged={load} testId="home-prep" showStart={false} />
+          )}
           <FitnessCard fitness={data.fitness} />
           <Link to="/boodschappen" className={`${card} flex items-center gap-3 hover:shadow-md transition`} data-testid="home-shopping">
             <ShoppingCart size={20} className="text-green-600" />
@@ -345,6 +354,17 @@ function FreezerCard({ block, user, onChanged }) {
             </div>
           </li>
         ))}
+      </ul>
+    </section>
+  )
+}
+
+function CookPlanCard({ title, icon, items, user, onChanged, testId, showStart = true }) {
+  return (
+    <section className={card} data-testid={testId}>
+      <h2 className="font-semibold text-gray-900 flex items-center gap-2">{icon} {title}</h2>
+      <ul className="divide-y divide-gray-100">
+        {items.map(i => <CookMoment key={i.id} item={i} user={user} onChanged={onChanged} showStart={showStart} />)}
       </ul>
     </section>
   )

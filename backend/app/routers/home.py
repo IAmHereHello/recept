@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 
 from app import shopping as S
 from app.database import get_db
-from app.routers import fitness, freezer_plan, planner, points, shopping, weight
+from app.routers import cook_plan, fitness, freezer_plan, planner, points, shopping, weight
 
 router = APIRouter(prefix="/home", tags=["home"])
 
@@ -142,4 +142,5 @@ def home(conn: Connection = Depends(get_db)):
         "fitness": fitness_block(people, conn),
         "boodschappen": shopping_block(conn, today),
         "vriezer": freezer_plan.home_block(conn),
+        "kookplan": cook_plan.home_block(conn, today),
     }

@@ -117,6 +117,11 @@ export const api = {
   removePushDevice: (id) => req('DELETE', `/vriezerplan/apparaten/${id}`),
   testPush: (endpoint) => req('POST', '/vriezerplan/push/test', { endpoint }),
 
+  // Kookplan (cook / prep moments)
+  getCookPlan: (van, tot) => req('GET', `/kookplan?van=${van}&tot=${tot}`),
+  setCookPlanDone: (id, klaar, persoon) => req('POST', `/kookplan/${id}/klaar`, { klaar, persoon }),
+  deleteCookPlanItem: (id) => req('DELETE', `/kookplan/${id}`),
+
   // Weight tracker (Gewicht)
   getWeightOverview: () => req('GET', '/weight/overview'),
   updateWeightProfile: (person, data) => req('PUT', `/weight/profiles/${person}`, data),

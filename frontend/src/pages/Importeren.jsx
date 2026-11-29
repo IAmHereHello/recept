@@ -91,6 +91,22 @@ const KINDS = {
       ],
     },
   },
+  kookplan: {
+    label: 'Kookplan',
+    help: 'Kookmomenten per datum. soort is "koken" of "klaarzetten"; recept is de titel of het id; porties is het totaal om te maken. verdeling: bestemming "vandaag" + vak, "bakje" + datum + vak, "vriezer" + datum (+ optioneel vak) of "over", elk met porties voor michael en rachel. Samen niet meer dan het totaal (minder mag: het verschil is over). Zelfde datum + recept + soort = bijwerken. Een vriezer-bestemming maakt vanzelf de invriezen- en uithalen-herinneringen. Een kookmoment weghalen: zelfde datum, recept en soort met "verwijderen": true. Met "vervang_dagen": true worden andere kookmomenten op dezelfde datums weggehaald.',
+    example: {
+      kookplan: [
+        { datum: '2026-11-29', soort: 'koken', recept: 'Chili con carne met rijst', porties: 10,
+          verdeling: [
+            { bestemming: 'vandaag', vak: 'diner', michael: 1.75, rachel: 1.5 },
+            { bestemming: 'bakje', datum: '2026-11-30', vak: 'diner', michael: 1.75, rachel: 1.5 },
+            { bestemming: 'vriezer', datum: '2026-12-02', vak: 'diner', michael: 1.75, rachel: 1.5 },
+          ] },
+        { datum: '2026-11-29', soort: 'klaarzetten', recept: 'Overnight oats met kwark en banaan', porties: 2.75, notitie: 'voor maandagochtend',
+          verdeling: [{ bestemming: 'bakje', datum: '2026-11-30', vak: 'ontbijt', michael: 1.5, rachel: 1.25 }] },
+      ],
+    },
+  },
   vriezerplan: {
     label: 'Vriezerplan',
     help: 'Herinneringen om iets in te vriezen of uit de vriezer te halen. soort is "invriezen" of "uithalen"; recept is de titel of het id. tijd mag weg (dan de standaardtijd: uithalen 20:00, invriezen 21:00, instelbaar bij Instellingen), tekst mag weg (dan een standaardtekst). voor (datum + vak) is optioneel. Zelfde soort, recept en datum = bijwerken. Een tijdstip in het verleden geeft een waarschuwing en wordt niet verstuurd.',
@@ -224,6 +240,9 @@ export function Importeren() {
           )}
           {result.ok && kind === 'catalogus' && (
             <Link to="/boodschappen/catalogus" className="mt-2 inline-block text-sm underline">Naar de catalogus</Link>
+          )}
+          {result.ok && kind === 'kookplan' && (
+            <Link to="/" className="mt-2 inline-block text-sm underline">Naar Home</Link>
           )}
           {result.ok && kind === 'vriezerplan' && (
             <Link to="/vriezer" className="mt-2 inline-block text-sm underline">Naar het vriezerplan</Link>

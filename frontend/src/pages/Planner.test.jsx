@@ -8,6 +8,8 @@ import { api } from '../lib/api'
 vi.mock('../lib/api', () => ({
   api: {
     getWeek: vi.fn(),
+    getCookPlan: vi.fn(() => Promise.resolve({ kookmomenten: [] })),
+    deleteCookPlanItem: vi.fn(),
     getRecipes: vi.fn(),
     suggestWeek: vi.fn(),
     suggestDay: vi.fn(),
@@ -427,5 +429,28 @@ describe('Planner slots and portions', () => {
     const modal = (await screen.findByText('Kies snack — Maandag')).closest('.rounded-t-2xl')
     await user.click(within(modal).getByText('Cake'))
     expect(api.setSlot).toHaveBeenCalledWith('2026-01-04', 'mon', 'snack', expect.objectContaining({ recipe_id: 2 }))
+  })
+})
+
+describe('Planner kookplan', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-29T12:00:00'))
+    api.getWeek.mockResolvedValue(EMPTY_WEEK)
+    api.getRecipes.mockResolvedValue([])
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('shows a pot icon and the cook moments on that day', async () => {
+    api.getCookPlan.mockResolvedValueOnce({ kookmomenten: [
+      { id: 1, datum: '2026-11-29', soort: 'koken', recept: 'Chili', recept_id: 9, porties: 10, regels: ['Vanavond eten: M 1¾ · R 1½', 'Over: ¼'], klaar: false },
+    ] })
+    renderPlanner()
+    expect(await screen.findByTestId('cookpot-2026-11-29')).toBeInTheDocument()
+    expect(screen.queryByTestId('cookpot-2026-11-30')).toBeNull()
+    expect(screen.getByText('Koken: Chili (10 porties)')).toBeInTheDocument()
+    expect(screen.getByText('Vanavond eten: M 1¾ · R 1½ · Over: ¼')).toBeInTheDocument()
+    expect(api.getCookPlan).toHaveBeenCalledWith('2026-11-29', '2026-12-05')
   })
 })

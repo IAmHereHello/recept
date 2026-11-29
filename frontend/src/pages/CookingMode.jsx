@@ -475,6 +475,7 @@ export function CookingMode() {
       </div>
       <h1 className={`text-lg font-semibold text-gray-900 ${estimate ? 'mb-1' : 'mb-6'}`}>{recipe.name}</h1>
       {estimateLine}
+      <PortionsNote wanted={Number(searchParams.get('porties'))} base={recipe.portions} />
 
       {peeking && (
         <button
@@ -558,5 +559,19 @@ export function CookingMode() {
         </button>
       </div>
     </div>
+  )
+}
+
+// From the kookplan: "Maak 10 porties (recept is voor 4: 2½× de hoeveelheden)".
+// The steps themselves are not rescaled.
+function PortionsNote({ wanted, base }) {
+  if (!wanted || wanted <= 0) return null
+  const fmt = n => String(Math.round(n * 100) / 100).replace('.', ',')
+  const factor = base ? wanted / base : null
+  return (
+    <p className="text-sm bg-green-50 border border-green-200 text-green-800 rounded-lg px-3 py-2 mb-4" data-testid="cook-portions">
+      Maak {fmt(wanted)} porties
+      {factor && Math.abs(factor - 1) > 0.01 ? ` (recept is voor ${fmt(base)}: ${fmt(factor)}× de hoeveelheden)` : ''}
+    </p>
   )
 }

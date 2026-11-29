@@ -545,12 +545,15 @@ def import_json(soort: str, payload: Any = Body(...), conn: Connection = Depends
         elif soort == "oefenvoorkeuren":
             from app.routers.fitness import import_fit_preferences
             import_fit_preferences(conn, payload, res)
+        elif soort == "kookplan":
+            from app.routers.cook_plan import import_cook_plan
+            import_cook_plan(conn, payload, res)
         elif soort == "vriezerplan":
             from app.routers.freezer_plan import import_freezer_plan
             import_freezer_plan(conn, payload, res)
         else:
             raise HTTPException(404, "Onbekend importtype (recept, planning, beoordelingen, voorkeuren, punten, "
-                                     "catalogus, schema, oefenvoorkeuren, vriezerplan)")
+                                     "catalogus, schema, oefenvoorkeuren, vriezerplan, kookplan)")
         if res["fouten"]:
             conn.rollback()
             res["ok"] = False
@@ -650,6 +653,7 @@ def build_export(conn: Connection, week: Optional[str]) -> dict:
     from app.routers.shopping import export_catalog, export_shopping
     from app.routers.fitness import export_fitness
     from app.routers.freezer_plan import export_part as export_freezer_plan
+    from app.routers.cook_plan import export_part as export_cook_plan
     ws = planner._week_start(week or planner._today().isoformat())
     recipes = {}
     for r in conn.execute("SELECT * FROM recipes ORDER BY name COLLATE NOCASE").fetchall():
@@ -683,6 +687,7 @@ def build_export(conn: Connection, week: Optional[str]) -> dict:
         "catalogus": export_catalog(conn),
         "fitness": export_fitness(conn, ws),
         "vriezerplan": export_freezer_plan(conn, ws),
+        "kookplan": export_cook_plan(conn, ws),
     }
 
 
