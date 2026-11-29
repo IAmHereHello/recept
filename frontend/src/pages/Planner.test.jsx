@@ -5,17 +5,6 @@ import { MemoryRouter } from 'react-router-dom'
 import { Planner } from './Planner'
 import { api } from '../lib/api'
 
-// jsdom's `navigator.share`/`navigator.clipboard` are read-only getters on
-// Navigator.prototype, so they can't be reassigned directly. Stub the whole
-// global with a prototype-linked object so unrelated navigator behavior
-// (e.g. userEvent's userAgent checks) still falls through to the real one.
-function stubNavigator({ share, clipboard } = {}) {
-  vi.stubGlobal('navigator', Object.create(navigator, {
-    share: { value: share, configurable: true },
-    clipboard: { value: clipboard, configurable: true },
-  }))
-}
-
 vi.mock('../lib/api', () => ({
   api: {
     getWeek: vi.fn(),
@@ -24,7 +13,6 @@ vi.mock('../lib/api', () => ({
     suggestDay: vi.fn(),
     setSlot: vi.fn(),
     clearSlot: vi.fn(),
-    getGroceries: vi.fn(),
     addSideDish: vi.fn(),
     removeSideDish: vi.fn(),
     consumeFreezerItem: vi.fn(),
@@ -55,136 +43,20 @@ function renderPlanner() {
   )
 }
 
-describe('Planner grocery share button', () => {
+describe('Planner grocery link', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.getWeek.mockResolvedValue(EMPTY_WEEK)
     api.getRecipes.mockResolvedValue([])
-    api.getGroceries.mockResolvedValue({
-      week_start: '2026-01-05',
-      by_recipe: { Soup: [{ name: 'Tomato', amount: '2', unit: '' }] },
-      items: [{ name: 'Tomato', quantity: '2', recipes: ['Soup'] }],
-    })
-    stubNavigator()
-    vi.stubGlobal('isSecureContext', true)
-    document.execCommand = vi.fn().mockReturnValue(false)
   })
+  afterEach(() => vi.useRealTimers())
 
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  async function openGroceryModal(user) {
-    await screen.findByText('Maaltijdplanner')
-    await user.click(screen.getByRole('button', { name: /Boodschappen/ }))
-    await screen.findByText('Boodschappenlijst')
-  }
-
-  it('shows confirmation when navigator.share succeeds', async () => {
-    const user = userEvent.setup()
-    stubNavigator({ share: vi.fn().mockResolvedValue(undefined) })
+  it('links to the shopping list page for the shown Sunday..Saturday week', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-02T12:00:00'))
     renderPlanner()
-    await openGroceryModal(user)
-
-    await user.click(screen.getByRole('button', { name: 'Deel' }))
-
-    expect(await screen.findByText('Gedeeld')).toBeInTheDocument()
-  })
-
-  it('silently does nothing when the user cancels the native share sheet', async () => {
-    const user = userEvent.setup()
-    const err = new Error('cancelled')
-    err.name = 'AbortError'
-    stubNavigator({ share: vi.fn().mockRejectedValue(err) })
-    renderPlanner()
-    await openGroceryModal(user)
-
-    await user.click(screen.getByRole('button', { name: 'Deel' }))
-
-    await waitFor(() => expect(navigator.share).toHaveBeenCalled())
-    expect(screen.queryByText('Delen mislukt')).not.toBeInTheDocument()
-  })
-
-  it('shows an error message when navigator.share fails for another reason', async () => {
-    const user = userEvent.setup()
-    stubNavigator({ share: vi.fn().mockRejectedValue(new Error('boom')) })
-    renderPlanner()
-    await openGroceryModal(user)
-
-    await user.click(screen.getByRole('button', { name: 'Deel' }))
-
-    expect(await screen.findByText('Delen mislukt')).toBeInTheDocument()
-  })
-
-  it('falls back to clipboard and confirms when navigator.share is unavailable', async () => {
-    const user = userEvent.setup()
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    stubNavigator({ clipboard: { writeText } })
-    renderPlanner()
-    await openGroceryModal(user)
-
-    await user.click(screen.getByRole('button', { name: 'Deel' }))
-
-    expect(await screen.findByText('Gekopieerd naar klembord')).toBeInTheDocument()
-    expect(writeText).toHaveBeenCalled()
-  })
-
-  it('falls back to execCommand copy on plain http, where navigator.clipboard is missing', async () => {
-    const user = userEvent.setup()
-    stubNavigator()
-    vi.stubGlobal('isSecureContext', false)
-    document.execCommand = vi.fn().mockReturnValue(true)
-    renderPlanner()
-    await openGroceryModal(user)
-
-    await user.click(screen.getByRole('button', { name: 'Deel' }))
-
-    expect(await screen.findByText('Gekopieerd naar klembord')).toBeInTheDocument()
-    expect(document.execCommand).toHaveBeenCalledWith('copy')
-  })
-
-  it('copies the combined list with the Kopieer button even when share is available', async () => {
-    const user = userEvent.setup()
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    const share = vi.fn()
-    stubNavigator({ share, clipboard: { writeText } })
-    renderPlanner()
-    await openGroceryModal(user)
-
-    await user.click(screen.getByRole('button', { name: 'Kopieer' }))
-
-    expect(await screen.findByText('Gekopieerd naar klembord')).toBeInTheDocument()
-    expect(writeText).toHaveBeenCalledWith('Boodschappen\n- 2 Tomato')
-    expect(share).not.toHaveBeenCalled()
-  })
-
-  it('shows each combined ingredient once with the recipes it is for', async () => {
-    const user = userEvent.setup()
-    api.getGroceries.mockResolvedValue({
-      week_start: '2026-01-05',
-      by_recipe: {},
-      items: [{ name: 'Gehakt', quantity: '1,25 kg', recipes: ['Chili', 'Lasagne'] }],
-    })
-    renderPlanner()
-    await openGroceryModal(user)
-
-    expect(screen.getByText('Gehakt')).toBeInTheDocument()
-    expect(screen.getByText('1,25 kg')).toBeInTheDocument()
-    expect(screen.getByText('Chili, Lasagne')).toBeInTheDocument()
-  })
-
-  it('shows an unsupported message when neither API is available', async () => {
-    const user = userEvent.setup()
-    // userEvent.setup() attaches its own clipboard stub to `navigator` as a
-    // side effect, so (re-)stub after it runs to make sure both APIs are
-    // genuinely absent for this assertion.
-    stubNavigator()
-    renderPlanner()
-    await openGroceryModal(user)
-
-    await user.click(screen.getByRole('button', { name: 'Deel' }))
-
-    expect(await screen.findByText('Delen niet ondersteund op dit apparaat')).toBeInTheDocument()
+    const link = await screen.findByRole('link', { name: /Boodschappen/ })
+    expect(link).toHaveAttribute('href', '/boodschappen?van=2026-11-29&tot=2026-12-05')
   })
 })
 

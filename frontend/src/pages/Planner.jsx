@@ -56,9 +56,7 @@ export function Planner() {
   const [picker, setPicker] = useState(null) // { day, slot, mode: 'main' | 'side' | 'log' }
   const [vegOnly, setVegOnly] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [grocery, setGrocery] = useState(null)
   const [search, setSearch] = useState('')
-  const [shareStatus, setShareStatus] = useState('')
   const [freezerConsumeTarget, setFreezerConsumeTarget] = useState(null) // { day, slot, freezerItemId, portions }
   const [planConflict, setPlanConflict] = useState(null)
   const me = getUser()
@@ -225,65 +223,6 @@ export function Planner() {
     return pickRecipe(picker.day, picker.slot, r)
   }
 
-  async function loadGrocery() {
-    const data = await api.getGroceries(weekStart)
-    setGrocery(data)
-  }
-
-  function groceryText() {
-    return 'Boodschappen\n' + grocery.items
-      .map(i => `- ${i.quantity ? `${i.quantity} ` : ''}${i.name}`)
-      .join('\n')
-  }
-
-  function flashShareStatus(msg) {
-    setShareStatus(msg)
-    setTimeout(() => setShareStatus(''), 2500)
-  }
-
-  // navigator.clipboard only exists on https/localhost. The Pi serves plain
-  // http on the home network, so fall back to the old execCommand trick.
-  async function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      try {
-        await navigator.clipboard.writeText(text)
-        return true
-      } catch { /* fall through to execCommand */ }
-    }
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.setAttribute('readonly', '')
-    ta.style.position = 'fixed'
-    ta.style.opacity = '0'
-    document.body.appendChild(ta)
-    ta.select()
-    let ok = false
-    try { ok = document.execCommand('copy') } catch { ok = false }
-    document.body.removeChild(ta)
-    return ok
-  }
-
-  async function copyGrocery() {
-    const ok = await copyText(groceryText())
-    flashShareStatus(ok ? 'Gekopieerd naar klembord' : 'Kopiëren mislukt')
-  }
-
-  async function shareGrocery() {
-    const text = groceryText()
-    if (!navigator.share) {
-      // No share sheet (http, or desktop browser): copying is the next best thing.
-      const ok = await copyText(text)
-      flashShareStatus(ok ? 'Gekopieerd naar klembord' : 'Delen niet ondersteund op dit apparaat')
-      return
-    }
-    try {
-      await navigator.share({ text })
-      flashShareStatus('Gedeeld')
-    } catch (err) {
-      if (err.name !== 'AbortError') flashShareStatus('Delen mislukt')
-    }
-  }
-
   function formatWeek() {
     const end = new Date(weekDate)
     end.setDate(end.getDate() + 6)
@@ -373,12 +312,12 @@ export function Planner() {
         >
           <Snowflake size={14} /> Vriezer
         </Link>
-        <button
-          onClick={loadGrocery}
+        <Link
+          to={`/boodschappen?van=${weekStart}&tot=${dayISO(weekDate, 'sat')}`}
           className="flex items-center gap-2 border border-gray-200 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition"
         >
           <ShoppingCart size={14} /> Boodschappen
-        </button>
+        </Link>
       </div>
 
       {loading ? (
@@ -490,56 +429,6 @@ export function Planner() {
             >
               Bevestigen
             </button>
-          </div>
-        </div>
-      )}
-
-      {grocery && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-end">
-          <div className="bg-white w-full max-w-lg mx-auto rounded-t-2xl p-4 max-h-[80vh] flex flex-col">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-semibold text-gray-900">Boodschappenlijst</h3>
-              <div className="flex gap-2">
-                <button
-                  onClick={copyGrocery}
-                  className="text-sm text-green-600 font-medium"
-                >
-                  Kopieer
-                </button>
-                <button
-                  onClick={shareGrocery}
-                  className="text-sm text-green-600 font-medium"
-                >
-                  Deel
-                </button>
-                <button onClick={() => setGrocery(null)}><X size={20} className="text-gray-500" /></button>
-              </div>
-            </div>
-            {shareStatus && (
-              <div className="bg-green-50 border border-green-200 text-green-700 text-xs rounded-lg p-2 mb-3">
-                {shareStatus}
-              </div>
-            )}
-            <div className="overflow-y-auto flex-1">
-              {grocery.items.length === 0 ? (
-                <p className="text-sm text-gray-500">Geen boodschappen voor de rest van deze week.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {grocery.items.map(item => (
-                    <li key={item.name} className="flex items-start gap-2 text-sm text-gray-700">
-                      <span className="w-1.5 h-1.5 rounded-full bg-green-400 shrink-0 mt-1.5" />
-                      <div>
-                        <div>
-                          {item.quantity && <span className="font-medium">{item.quantity} </span>}
-                          <span>{item.name}</span>
-                        </div>
-                        <div className="text-xs text-gray-400">{item.recipes.join(', ')}</div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
           </div>
         </div>
       )}

@@ -212,6 +212,7 @@ def test_regenerate_keeps_ticks_and_manual_lines(client):
     data = client.put(f"/shopping/lines/{kip['id']}", json={"afgevinkt": True}).json()
     data = client.post(f"/shopping/lists/{data['id']}/lines", json={"tekst": "wc-papier"}).json()
     assert lines_by_name(data)["wc-papier"][0]["soort"] == "handmatig"
+    assert lines_by_name(data)["wc-papier"][0]["afdeling"] == "Huishouden"  # guessed
 
     plan(client, "tue", "diner", b["id"])
     data = client.post(f"/shopping/lists/{data['id']}/regenerate").json()

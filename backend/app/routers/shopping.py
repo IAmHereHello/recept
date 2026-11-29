@@ -125,6 +125,14 @@ def _on_list(line: dict) -> bool:
     return not line["meestal_in_huis"] or line["nodig"]
 
 
+def _pack_label(amount, unit) -> Optional[str]:
+    if not amount:
+        return None
+    if (unit or "stuks") == "stuks":
+        return "per stuk" if amount == 1 else f"{S.fmt_number(amount)} stuks"
+    return f"{S.fmt_number(amount)} {unit}"
+
+
 def build_ah(lines: list[dict], raw: dict[int, dict]) -> dict:
     """What goes to the AH list: every not-ticked line on the main list with
     an AH product. Lines of the same catalog item are counted together."""
@@ -153,7 +161,7 @@ def build_ah(lines: list[dict], raw: dict[int, dict]) -> dict:
         items.append({
             "naam": line["naam"], "nodig": " + ".join(need), "ah_id": ah["id"], "ah_naam": ah["naam"],
             "catalogus_id": line["catalogus_id"],
-            "verpakking": f"{S.fmt_number(ah['hoeveelheid'])} {ah['eenheid'] or ''}".strip() if ah["hoeveelheid"] else None,
+            "verpakking": _pack_label(ah["hoeveelheid"], ah["eenheid"]),
             "verpakkingen": res["aantal"], "aantal_zeker": res["exact"], "prijs_per_stuk": ah["prijs"],
             "geschatte_prijs": price,
         })
@@ -249,9 +257,14 @@ def add_manual_line(list_id: int, body: ManualLineIn, conn: Connection = Depends
     if not text:
         raise HTTPException(400, "Typ eerst wat je nodig hebt")
     _check_department(conn, body.afdeling_id)
+    dept_id = body.afdeling_id
+    cid = _manual_catalog_id(conn, text)
+    if dept_id is None and cid is None:
+        guess = S.guess_department(text)  # "wc-papier" -> Huishouden
+        dept_id = S.department_ids(conn).get(guess.lower()) if guess else None
     conn.execute(
         "INSERT INTO shopping_lines (list_id, kind, text, department_id, catalog_id) VALUES (?, 'handmatig', ?, ?, ?)",
-        (list_id, text, body.afdeling_id, _manual_catalog_id(conn, text)),
+        (list_id, text, dept_id, cid),
     )
     conn.commit()
     return list_payload(conn, list_id)

@@ -19,6 +19,9 @@ import { Overzicht } from './pages/Overzicht'
 import { Gewicht } from './pages/Gewicht'
 import { Punten } from './pages/Punten'
 import { PuntenInstellingen } from './pages/PuntenInstellingen'
+import { Boodschappen } from './pages/Boodschappen'
+import { Catalogus } from './pages/Catalogus'
+import { BoodschappenInstellingen } from './pages/BoodschappenInstellingen'
 
 export default function App() {
   return (
@@ -36,6 +39,9 @@ export default function App() {
         <Route path="/gewicht" element={<Gewicht />} />
         <Route path="/punten" element={<Punten />} />
         <Route path="/punten/instellingen" element={<PuntenInstellingen />} />
+        <Route path="/boodschappen" element={<Boodschappen />} />
+        <Route path="/boodschappen/catalogus" element={<Catalogus />} />
+        <Route path="/boodschappen/instellingen" element={<BoodschappenInstellingen />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/importeren" element={<Importeren />} />
         <Route path="/importeren/:soort" element={<Importeren />} />
