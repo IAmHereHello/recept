@@ -536,8 +536,11 @@ def import_json(soort: str, payload: Any = Body(...), conn: Connection = Depends
         elif soort == "punten":
             from app.routers.points import import_points
             import_points(conn, payload, res)
+        elif soort == "catalogus":
+            from app.routers.shopping import import_catalog
+            import_catalog(conn, payload, res)
         else:
-            raise HTTPException(404, "Onbekend importtype (recept, planning, beoordelingen, voorkeuren, punten)")
+            raise HTTPException(404, "Onbekend importtype (recept, planning, beoordelingen, voorkeuren, punten, catalogus)")
         if res["fouten"]:
             conn.rollback()
             res["ok"] = False
@@ -631,6 +634,7 @@ def _week_export(conn: Connection, ws: str, recipes: dict[int, dict]) -> dict:
 
 def build_export(conn: Connection, week: Optional[str]) -> dict:
     from app.routers.points import build_overview
+    from app.routers.shopping import export_catalog, export_shopping
     ws = planner._week_start(week or planner._today().isoformat())
     recipes = {}
     for r in conn.execute("SELECT * FROM recipes ORDER BY name COLLATE NOCASE").fetchall():
@@ -660,6 +664,8 @@ def build_export(conn: Connection, week: Optional[str]) -> dict:
                        for k, v in list_preferences(conn).items()},
         "recepten": list(recipes.values()),
         "punten": build_overview(conn, ws, "week"),
+        "boodschappen": export_shopping(conn, ws),
+        "catalogus": export_catalog(conn),
     }
 
 
