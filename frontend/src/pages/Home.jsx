@@ -259,7 +259,6 @@ function TodayCard({ menu, user }) {
   )
 }
 
-// Built as a per-person grid so a "workout van vandaag" row can be added later.
 function FitnessCard({ fitness }) {
   return (
     <section className={card} data-testid="home-fitness">
@@ -270,6 +269,7 @@ function FitnessCard({ fitness }) {
             <div className="text-xs text-gray-500 flex items-center gap-1"><Dot who={p.persoon} /> {p.naam}</div>
             <div className="text-lg font-bold text-gray-900">{p.huidig_kg != null ? `${fmtKg(p.huidig_kg)} kg` : '–'}</div>
             <div className="text-[11px] text-gray-500">{lostText(p)}</div>
+            <WorkoutRow person={p} />
           </div>
         ))}
       </div>
@@ -277,5 +277,27 @@ function FitnessCard({ fitness }) {
         Naar fitness <ChevronRight size={14} />
       </Link>
     </section>
+  )
+}
+
+// "Volgende workout: B" with a small start button, or "Ga verder" for an open one.
+function WorkoutRow({ person }) {
+  const w = person.workout
+  if (!w || (!w.volgende && !w.lopend)) return null
+  return (
+    <div className="mt-2" data-testid={`home-workout-${person.persoon}`}>
+      {w.lopend ? (
+        <Link to={`/fitness/workout/${w.lopend.id}`} className="inline-flex items-center gap-1 bg-green-600 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold">
+          <Play size={12} /> Ga verder ({w.lopend.code})
+        </Link>
+      ) : (
+        <>
+          <div className="text-xs text-gray-700">Volgende workout: <span className="font-semibold">{w.volgende.code}</span></div>
+          <Link to={`/fitness/start?persoon=${person.persoon}`} className="mt-1 inline-flex items-center gap-1 bg-green-600 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold">
+            <Play size={12} /> Start
+          </Link>
+        </>
+      )}
+    </div>
   )
 }

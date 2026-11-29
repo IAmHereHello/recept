@@ -24,6 +24,10 @@ import { Catalogus } from './pages/Catalogus'
 import { BoodschappenInstellingen } from './pages/BoodschappenInstellingen'
 import { Fitness } from './pages/Fitness'
 import { Meer } from './pages/Meer'
+import { WorkoutStart } from './pages/WorkoutStart'
+import { WorkoutLog } from './pages/WorkoutLog'
+import { FitnessGeschiedenis, FitnessOefening } from './pages/FitnessGeschiedenis'
+import { Oefenvoorkeuren } from './pages/Oefenvoorkeuren'
 
 export default function App() {
   return (
@@ -50,6 +54,11 @@ export default function App() {
         <Route path="/voorkeuren" element={<Voorkeuren />} />
         <Route path="/overzicht" element={<Overzicht />} />
         <Route path="/fitness" element={<Fitness />} />
+        <Route path="/fitness/start" element={<WorkoutStart />} />
+        <Route path="/fitness/workout/:id" element={<WorkoutLog />} />
+        <Route path="/fitness/geschiedenis" element={<FitnessGeschiedenis />} />
+        <Route path="/fitness/oefening" element={<FitnessOefening />} />
+        <Route path="/fitness/oefenvoorkeuren" element={<Oefenvoorkeuren />} />
         <Route path="/meer" element={<Meer />} />
       </Routes>
       <Nav />
