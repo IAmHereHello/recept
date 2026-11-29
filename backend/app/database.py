@@ -239,6 +239,85 @@ def _migrate_points(conn):
         conn.execute("INSERT INTO point_milestones (points) VALUES (?)", (pts,))
 
 
+def _migrate_shopping(conn):
+    """Shopping list (Boodschappen page) tables. Purely additive.
+
+    shop_departments: editable list in walking-route order.
+    ingredient_catalog: one row per unique ingredient name (normalized: lower
+    case, spaces collapsed) with department, "usually at home" and an
+    optional AH product (id, name, package size + unit, last price).
+    ingredient_aliases: extra names that point to a catalog item, so
+    "scharrel kipfilet" and "kipfilet" end up on one line.
+    shopping_lists: one stored list per period (start..end), shared by both
+    phones. shopping_lines: its lines; kind 'recept' lines come from the
+    planner (catalog item + unit + summed quantity), kind 'handmatig' lines
+    are typed in. checked = ticked off; needed = a "usually at home" line
+    that was put on the list after all.
+    """
+    from app.shopping import DEFAULT_DEPARTMENTS, sync_catalog
+
+    if _table_exists(conn, "ingredient_catalog"):
+        return
+    conn.execute("""
+        CREATE TABLE shop_departments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            sort_order INTEGER NOT NULL DEFAULT 0
+        )""")
+    conn.execute("""
+        CREATE TABLE ingredient_catalog (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            norm_name TEXT NOT NULL UNIQUE,
+            department_id INTEGER REFERENCES shop_departments(id) ON DELETE SET NULL,
+            department_guessed INTEGER NOT NULL DEFAULT 0,
+            usually_home INTEGER NOT NULL DEFAULT 0,
+            ah_id INTEGER,
+            ah_name TEXT,
+            ah_amount REAL,
+            ah_unit TEXT,
+            ah_price REAL,
+            ah_price_updated_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+    conn.execute("""
+        CREATE TABLE ingredient_aliases (
+            norm_name TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            catalog_id INTEGER NOT NULL REFERENCES ingredient_catalog(id) ON DELETE CASCADE
+        )""")
+    conn.execute("""
+        CREATE TABLE shopping_lists (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            start_date TEXT NOT NULL,
+            end_date TEXT NOT NULL,
+            generated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE(start_date, end_date)
+        )""")
+    conn.execute("""
+        CREATE TABLE shopping_lines (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            list_id INTEGER NOT NULL REFERENCES shopping_lists(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK(kind IN ('recept','handmatig')),
+            catalog_id INTEGER REFERENCES ingredient_catalog(id) ON DELETE SET NULL,
+            unit TEXT,
+            quantity REAL,
+            recipes_json TEXT NOT NULL DEFAULT '[]',
+            text TEXT,
+            department_id INTEGER REFERENCES shop_departments(id) ON DELETE SET NULL,
+            checked INTEGER NOT NULL DEFAULT 0,
+            needed INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+    conn.execute("CREATE INDEX shopping_lines_list ON shopping_lines(list_id)")
+    for i, name in enumerate(DEFAULT_DEPARTMENTS):
+        conn.execute("INSERT INTO shop_departments (name, sort_order) VALUES (?, ?)", (name, i))
+    # First guess for every ingredient already in a recipe.
+    conn.row_factory = sqlite3.Row
+    sync_catalog(conn)
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -252,6 +331,8 @@ def init_db():
         reasons.append("voor-gewichtstracker")
     if not _table_exists(conn, "point_entries"):
         reasons.append("voor-puntensysteem")
+    if not _table_exists(conn, "ingredient_catalog"):
+        reasons.append("voor-boodschappenlijst")
     if reasons:
         backup_db(conn, "-".join(reasons))
 
@@ -556,6 +637,16 @@ def init_db():
     conn.execute("BEGIN")
     try:
         _migrate_points(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+    # Shopping list (Boodschappen page). Only new tables; recipes, plans and
+    # ratings are read, never changed. All-or-nothing, retried next start.
+    conn.execute("BEGIN")
+    try:
+        _migrate_shopping(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

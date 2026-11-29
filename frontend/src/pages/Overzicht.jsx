@@ -126,6 +126,44 @@ export function Overzicht() {
             <Link to="/voorkeuren" className="text-sm underline">Voorkeuren bewerken</Link>
           </section>
 
+          {data.boodschappen && (
+            <section className="mb-6" id="overzicht-boodschappen">
+              <h2 className="text-base font-semibold text-gray-900 mb-1">Boodschappen {data.boodschappen.van} t/m {data.boodschappen.tot}</h2>
+              <p className="text-xs text-gray-500 mb-2">
+                {data.boodschappen.opgeslagen ? 'Opgeslagen lijst met afvinkstatus.' : 'Nog niet geopend op de winkellijst: berekend uit de planner, zonder vinkjes.'}{' '}
+                <Link to={`/boodschappen?van=${data.boodschappen.van}&tot=${data.boodschappen.tot}`} className="underline">Naar de winkellijst</Link>
+              </p>
+              {data.boodschappen.afdelingen.map(g => (
+                <div key={g.afdeling} className="mb-2">
+                  <div className="text-xs font-semibold text-gray-500 uppercase">{g.afdeling}</div>
+                  <ul className="text-sm text-gray-700 list-disc pl-5">
+                    {g.regels.map((r, i) => (
+                      <li key={i} className={r.afgevinkt ? 'line-through text-gray-400' : ''}>
+                        {r.hoeveelheid ? `${r.hoeveelheid} ` : ''}{r.naam}
+                        <span className="text-xs text-gray-400">
+                          {r.afgevinkt ? ' · afgevinkt' : ''}{r.ah_gekoppeld ? ` · AH ${r.ah_id}${r.ah_verpakkingen ? ` ×${r.ah_verpakkingen}` : ''}` : ' · geen AH'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              {data.boodschappen.meestal_in_huis.length > 0 && (
+                <p className="text-xs text-gray-500">Meestal in huis (niet op de lijst): {data.boodschappen.meestal_in_huis.map(r => r.naam).join(', ')}</p>
+              )}
+            </section>
+          )}
+
+          {data.catalogus && (
+            <section className="mb-6">
+              <h2 className="text-base font-semibold text-gray-900 mb-1">Catalogus ({data.catalogus.length})</h2>
+              <p className="text-xs text-gray-500">
+                {data.catalogus.filter(c => c.ah_id != null).length} met AH-koppeling, {data.catalogus.filter(c => !c.afdeling).length} zonder afdeling.{' '}
+                <Link to="/boodschappen/catalogus" className="underline">Catalogus bekijken</Link>
+              </p>
+            </section>
+          )}
+
           <section>
             <h2 className="text-base font-semibold text-gray-900 mb-2">Recepten ({data.recepten.length})</h2>
             <div className="overflow-x-auto">

@@ -123,6 +123,24 @@ export const api = {
   setMilestoneDone: (id, data) => req('POST', `/points/milestones/${id}/done`, data),
   markMilestoneSeen: (id, person) => req('POST', `/points/milestones/${id}/seen`, { person }),
 
+  // Boodschappen (shopping list, catalog, departments)
+  getShoppingList: (van, tot) => req('GET', `/shopping/list${van && tot ? `?van=${van}&tot=${tot}` : ''}`),
+  regenerateShoppingList: (listId) => req('POST', `/shopping/lists/${listId}/regenerate`),
+  uncheckAllShopping: (listId) => req('POST', `/shopping/lists/${listId}/uncheck-all`),
+  addShoppingLine: (listId, data) => req('POST', `/shopping/lists/${listId}/lines`, data),
+  updateShoppingLine: (lineId, data) => req('PUT', `/shopping/lines/${lineId}`, data),
+  deleteShoppingLine: (lineId) => req('DELETE', `/shopping/lines/${lineId}`),
+  getCatalog: () => req('GET', '/shopping/catalog'),
+  updateCatalogItem: (id, data) => req('PUT', `/shopping/catalog/${id}`, data),
+  deleteCatalogItem: (id) => req('DELETE', `/shopping/catalog/${id}`),
+  addCatalogName: (id, naam) => req('POST', `/shopping/catalog/${id}/names`, { naam }),
+  removeCatalogName: (id, key) => req('DELETE', `/shopping/catalog/${id}/names/${encodeURIComponent(key)}`),
+  getDepartments: () => req('GET', '/shopping/departments'),
+  addDepartment: (naam) => req('POST', '/shopping/departments', { naam }),
+  renameDepartment: (id, naam) => req('PUT', `/shopping/departments/${id}`, { naam }),
+  deleteDepartment: (id) => req('DELETE', `/shopping/departments/${id}`),
+  reorderDepartments: (ids) => req('PUT', '/shopping/departments/order', { ids }),
+
   // Health / version — served at /health directly, not under /api
   getHealth: () => fetch('/health').then(res => res.json()),
 }

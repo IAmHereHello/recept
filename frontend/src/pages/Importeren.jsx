@@ -67,6 +67,16 @@ const KINDS = {
       ],
     },
   },
+  catalogus: {
+    label: 'Catalogus',
+    help: 'Ingrediënten met afdeling, "meestal in huis" en AH-product. Alleen naam is verplicht. Bestaande ingrediënten (ook via een andere naam) worden bijgewerkt, alleen met de velden die erin staan. ah_eenheid is g, kg, ml, l of stuks (per stuk: ah_hoeveelheid 1, ah_eenheid stuks). "ah_id": null haalt de AH-koppeling weg. Optioneel "andere_namen": ["scharrel kipfilet"] koppelt namen aan dit ingrediënt.',
+    example: {
+      ingredienten: [
+        { naam: 'kipfilet', afdeling: 'Vlees en vis', meestal_in_huis: false, ah_id: 531825, ah_naam: 'AH Scharrel kipfilet', ah_hoeveelheid: 800, ah_eenheid: 'g', ah_prijs: 9.99 },
+        { naam: 'olijfolie', afdeling: 'Olie azijn en bakken', meestal_in_huis: true, ah_id: 54443, ah_naam: 'AH Olijfolie mild', ah_hoeveelheid: 500, ah_eenheid: 'ml' },
+      ],
+    },
+  },
 }
 
 function ResultList({ title, items }) {
@@ -180,6 +190,9 @@ export function Importeren() {
           )}
           {result.ok && kind === 'punten' && (
             <Link to="/punten" className="mt-2 inline-block text-sm underline">Naar de punten</Link>
+          )}
+          {result.ok && kind === 'catalogus' && (
+            <Link to="/boodschappen/catalogus" className="mt-2 inline-block text-sm underline">Naar de catalogus</Link>
           )}
           {result.ok && kind === 'planning' && result.week_start && (
             <Link to="/plan" className="mt-2 inline-block text-sm underline">Naar de planner</Link>
