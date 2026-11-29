@@ -545,9 +545,12 @@ def import_json(soort: str, payload: Any = Body(...), conn: Connection = Depends
         elif soort == "oefenvoorkeuren":
             from app.routers.fitness import import_fit_preferences
             import_fit_preferences(conn, payload, res)
+        elif soort == "vriezerplan":
+            from app.routers.freezer_plan import import_freezer_plan
+            import_freezer_plan(conn, payload, res)
         else:
             raise HTTPException(404, "Onbekend importtype (recept, planning, beoordelingen, voorkeuren, punten, "
-                                     "catalogus, schema, oefenvoorkeuren)")
+                                     "catalogus, schema, oefenvoorkeuren, vriezerplan)")
         if res["fouten"]:
             conn.rollback()
             res["ok"] = False
@@ -556,6 +559,9 @@ def import_json(soort: str, payload: Any = Body(...), conn: Connection = Depends
             res["samenvatting"] = f"Niets geïmporteerd: {len(res['fouten'])} fout(en) gevonden."
         else:
             conn.commit()
+            if soort == "planning":
+                from app.routers.freezer_plan import sync_with_planner
+                sync_with_planner(conn)
             parts = [f"{len(res[k])} {w}" for k, w in [
                 ("aangemaakt", "aangemaakt"), ("bestaand", "bestond al"), ("bijgewerkt", "bijgewerkt"),
                 ("overgeslagen", "overgeslagen")] if res[k]]
@@ -643,6 +649,7 @@ def build_export(conn: Connection, week: Optional[str]) -> dict:
     from app.routers.points import build_overview
     from app.routers.shopping import export_catalog, export_shopping
     from app.routers.fitness import export_fitness
+    from app.routers.freezer_plan import export_part as export_freezer_plan
     ws = planner._week_start(week or planner._today().isoformat())
     recipes = {}
     for r in conn.execute("SELECT * FROM recipes ORDER BY name COLLATE NOCASE").fetchall():
@@ -675,6 +682,7 @@ def build_export(conn: Connection, week: Optional[str]) -> dict:
         "boodschappen": export_shopping(conn, ws),
         "catalogus": export_catalog(conn),
         "fitness": export_fitness(conn, ws),
+        "vriezerplan": export_freezer_plan(conn, ws),
     }
 
 

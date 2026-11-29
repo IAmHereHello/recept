@@ -76,6 +76,7 @@ def consume_freezer_item(item_id: int, body: FreezerConsumeIn, conn: Connection 
     if remaining == 0:
         conn.execute("DELETE FROM freezer_items WHERE id = ?", (item_id,))
         conn.commit()
+        _sync(conn)
         return Response(status_code=204)
     conn.execute("UPDATE freezer_items SET portions_remaining = ? WHERE id = ?", (remaining, item_id))
     conn.commit()
@@ -95,3 +96,11 @@ def delete_freezer_item(item_id: int, conn: Connection = Depends(get_db)):
     _fetch_freezer_item(conn, item_id)
     conn.execute("DELETE FROM freezer_items WHERE id = ?", (item_id,))
     conn.commit()
+    _sync(conn)
+
+
+def _sync(conn: Connection) -> None:
+    # Removing a batch unlinks planner slots (ON DELETE SET NULL); drop their
+    # automatic "uithalen" reminders if not sent yet.
+    from app.routers.freezer_plan import sync_with_planner
+    sync_with_planner(conn)

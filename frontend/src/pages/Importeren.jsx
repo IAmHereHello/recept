@@ -91,6 +91,16 @@ const KINDS = {
       ],
     },
   },
+  vriezerplan: {
+    label: 'Vriezerplan',
+    help: 'Herinneringen om iets in te vriezen of uit de vriezer te halen. soort is "invriezen" of "uithalen"; recept is de titel of het id. tijd mag weg (dan de standaardtijd: uithalen 20:00, invriezen 21:00, instelbaar bij Instellingen), tekst mag weg (dan een standaardtekst). voor (datum + vak) is optioneel. Zelfde soort, recept en datum = bijwerken. Een tijdstip in het verleden geeft een waarschuwing en wordt niet verstuurd.',
+    example: {
+      herinneringen: [
+        { soort: 'invriezen', recept: 'Chili con carne met rijst', porties: 3.25, datum: '2026-11-29', tijd: '21:00', tekst: 'Zet 3¼ porties chili in de vriezer voor woensdag' },
+        { soort: 'uithalen', recept: 'Chili con carne met rijst', porties: 3.25, datum: '2026-12-01', tijd: '20:00', voor: { datum: '2026-12-02', vak: 'diner' } },
+      ],
+    },
+  },
   oefenvoorkeuren: {
     label: 'Oefenvoorkeuren',
     help: 'soort is "fijn" of "liever_niet", wie is michael of rachel. Een tekst die er al staat wordt overgeslagen.',
@@ -214,6 +224,9 @@ export function Importeren() {
           )}
           {result.ok && kind === 'catalogus' && (
             <Link to="/boodschappen/catalogus" className="mt-2 inline-block text-sm underline">Naar de catalogus</Link>
+          )}
+          {result.ok && kind === 'vriezerplan' && (
+            <Link to="/vriezer" className="mt-2 inline-block text-sm underline">Naar het vriezerplan</Link>
           )}
           {result.ok && kind === 'oefenvoorkeuren' && (
             <Link to="/fitness/oefenvoorkeuren" className="mt-2 inline-block text-sm underline">Naar de oefenvoorkeuren</Link>

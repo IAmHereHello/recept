@@ -14,6 +14,11 @@ vi.mock('../lib/api', () => ({
     consumeFreezerItem: vi.fn(),
     setFreezerItemExpiry: vi.fn(),
     deleteFreezerItem: vi.fn(),
+    getFreezerPlan: vi.fn(),
+    addFreezerReminder: vi.fn(),
+    updateFreezerReminder: vi.fn(),
+    deleteFreezerReminder: vi.fn(),
+    setFreezerReminderStatus: vi.fn(),
   },
 }))
 
@@ -40,6 +45,8 @@ describe('Vriezer', () => {
     localStorage.clear()
     setUser('rachel')
     vi.clearAllMocks()
+    api.getRecipes.mockResolvedValue([])
+    api.getFreezerPlan.mockResolvedValue({ komend: [], geschiedenis: [], instellingen: { uithalen: '20:00', invriezen: '21:00' }, apparaten: [] })
   })
 
   it('shows an empty state when there is nothing in the freezer', async () => {
@@ -122,9 +129,8 @@ describe('Vriezer', () => {
     expect(await screen.findByText('2/4 porties')).toBeInTheDocument()
   })
 
-  it('deletes an item after confirmation', async () => {
+  it('deletes an item after confirmation in the page (no browser dialog)', async () => {
     const user = userEvent.setup()
-    window.confirm = vi.fn(() => true)
     api.getFreezerItems.mockResolvedValue([
       { id: 1, recipe_id: 10, recipe_name: 'Chili', portions_total: 2, portions_remaining: 2, frozen_at: todayISO(), expires_at: isoInDays(30) },
     ])
@@ -132,9 +138,9 @@ describe('Vriezer', () => {
     renderVriezer()
     await screen.findByText('Chili')
 
-    // pencil (edit) and trash (delete) icon buttons have no accessible name; trash is the last one
-    const iconButtons = screen.getAllByRole('button', { name: '' })
-    await user.click(iconButtons[iconButtons.length - 1])
+    await user.click(screen.getByRole('button', { name: 'Verwijderen' }))
+    expect(api.deleteFreezerItem).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Ja, verwijder' }))
 
     await waitFor(() => expect(api.deleteFreezerItem).toHaveBeenCalledWith(1))
   })
@@ -164,5 +170,18 @@ describe('Vriezer', () => {
       )
     })
     expect(await screen.findByText('Soep')).toBeInTheDocument()
+  })
+
+  it('shows the vriezerplan and marks a reminder as done', async () => {
+    const user = userEvent.setup()
+    api.getFreezerItems.mockResolvedValue([])
+    const reminder = { id: 7, soort: 'uithalen', recept: 'Chili', recept_id: 10, porties: 3.25, datum: isoInDays(1), tijd: '20:00',
+      tekst: 'Chili uit de vriezer naar de koelkast', voor: null, status: 'gepland', automatisch: true, gemist: false }
+    api.getFreezerPlan.mockResolvedValue({ komend: [reminder], geschiedenis: [], instellingen: { uithalen: '20:00', invriezen: '21:00' }, apparaten: [] })
+    api.setFreezerReminderStatus.mockResolvedValue({ ...reminder, status: 'gedaan' })
+    renderVriezer()
+    expect(await screen.findByText('Chili uit de vriezer naar de koelkast')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Gedaan' }))
+    expect(api.setFreezerReminderStatus).toHaveBeenCalledWith(7, 'gedaan', 'rachel')
   })
 })

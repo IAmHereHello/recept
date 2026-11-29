@@ -45,6 +45,7 @@ ReceptApp/
 │   ├── uploads/                 # Uploaded photos (git-ignored)
 │   └── app/
 │       ├── config.py            # Shared paths (UPLOAD_DIR)
+│       ├── push.py              # Web Push: VAPID keys (backend/secrets/, not in git), RFC 8291 encryption, send
 │       ├── database.py          # SQLite connection, init_db()
 │       ├── models.py            # Pydantic schemas
 │       └── routers/
@@ -58,7 +59,8 @@ ReceptApp/
 │           ├── weight.py        # Weight tracker (profiles, weekly weigh-ins, stats, kcal target)
 │           ├── points.py        # Punten: team points, automatic weigh/bonus/streak points, milestones, JSON import
 │           ├── home.py          # GET /home: points summary, Saturday weigh reminder, today, fitness, open shopping lines
-│           └── fitness.py       # Fitness tracker: schemas (import + bijwerken), live workout log, Sportschool points, history, oefenvoorkeuren, export part
+│           ├── fitness.py       # Fitness tracker: schemas (import + bijwerken), live workout log, Sportschool points, history, oefenvoorkeuren, export part
+│           └── freezer_plan.py  # Vriezerplan: invriezen/uithalen reminders, auto from planner freezer links, import, push subscriptions, minute loop (tick)
 └── frontend/
     ├── vite.config.js
     ├── vitest.config.js

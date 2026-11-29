@@ -57,6 +57,7 @@ export function Home() {
         <div className="space-y-4">
           <PointsCard points={data.punten} onAddSport={() => setSportOpen(true)} />
           {data.weeg_herinnering && <WeighReminder reminder={data.weeg_herinnering} onSaved={load} />}
+          {data.vriezer && <FreezerCard block={data.vriezer} user={user} onChanged={load} />}
           <TodayCard menu={data.menu} user={user} />
           <FitnessCard fitness={data.fitness} />
           <Link to="/boodschappen" className={`${card} flex items-center gap-3 hover:shadow-md transition`} data-testid="home-shopping">
@@ -299,5 +300,52 @@ function WorkoutRow({ person }) {
         </>
       )}
     </div>
+  )
+}
+
+const WHEN_LABEL = { vandaag: 'Vandaag', morgen: 'Morgen', gemist: 'Gemist' }
+
+// Vriezerplan reminders of today and tomorrow (plus missed ones). Gedaan /
+// Overslaan stop the push notification and hide the line.
+function FreezerCard({ block, user, onChanged }) {
+  const [busy, setBusy] = useState(null)
+
+  async function mark(id, status) {
+    setBusy(id)
+    try {
+      await api.setFreezerReminderStatus(id, status, user)
+      await onChanged()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <section className="bg-sky-50 border border-sky-200 rounded-xl p-4" data-testid="home-freezer">
+      <Link to="/vriezer" className="flex items-center gap-2 font-semibold text-gray-900 mb-2">
+        <Snowflake size={18} className="text-sky-600" /> Vriezer
+      </Link>
+      <ul className="space-y-3">
+        {block.herinneringen.map(h => (
+          <li key={h.id} className="text-sm">
+            <div className="text-gray-900">{h.tekst}</div>
+            <div className="text-xs text-gray-500 mt-0.5">
+              {WHEN_LABEL[h.wanneer] || h.datum} {h.tijd}
+              {h.gemist ? ' · niet verstuurd' : h.status === 'verstuurd' ? ' · melding verstuurd' : ''}
+            </div>
+            <div className="flex gap-2 mt-1.5">
+              <button onClick={() => mark(h.id, 'gedaan')} disabled={busy === h.id}
+                className="bg-sky-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50">
+                Gedaan
+              </button>
+              <button onClick={() => mark(h.id, 'overgeslagen')} disabled={busy === h.id}
+                className="border border-sky-300 text-sky-800 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50">
+                Overslaan
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

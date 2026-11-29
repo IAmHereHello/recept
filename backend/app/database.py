@@ -459,6 +459,73 @@ def _migrate_fitness(conn):
                      (kind, text, who))
 
 
+def _migrate_freezer_plan(conn):
+    """Vriezerplan (freezer reminders) and Web Push subscriptions. Only new
+    tables; nothing existing is touched.
+
+    freezer_reminders: one reminder to freeze or take out a dish. recipe_key
+    ("id:5" or "naam:chili") + kind + date is the import key, so a second
+    import updates instead of duplicating. auto=1 rows are made from planner
+    slots with a freezer link; deleting one by hand leaves a hidden tombstone
+    (deleted=1) so it is not made again. no_push=1: was already in the past
+    when saved, so it is shown but never sent. time_is_default /
+    text_is_default follow the settings / generated text until set by hand.
+    push_subscriptions: one row per phone that pressed "Meldingen aanzetten".
+    app_settings: simple key/value settings (default reminder times).
+    """
+    if _table_exists(conn, "freezer_reminders"):
+        return
+    conn.execute("""
+        CREATE TABLE freezer_reminders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL CHECK(kind IN ('invriezen','uithalen')),
+            recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+            recipe_name TEXT NOT NULL,
+            recipe_key TEXT NOT NULL,
+            portions REAL,
+            date TEXT NOT NULL,
+            time TEXT NOT NULL,
+            time_is_default INTEGER NOT NULL DEFAULT 1,
+            text TEXT NOT NULL,
+            text_is_default INTEGER NOT NULL DEFAULT 1,
+            plan_date TEXT,
+            plan_slot TEXT CHECK(plan_slot IS NULL OR plan_slot IN ('ontbijt','lunch','diner','snack')),
+            status TEXT NOT NULL DEFAULT 'gepland' CHECK(status IN ('gepland','verstuurd','gedaan','overgeslagen')),
+            source TEXT NOT NULL DEFAULT 'handmatig',
+            auto INTEGER NOT NULL DEFAULT 0,
+            no_push INTEGER NOT NULL DEFAULT 0,
+            deleted INTEGER NOT NULL DEFAULT 0,
+            sent_at TEXT,
+            sent_count INTEGER NOT NULL DEFAULT 0,
+            done_at TEXT,
+            done_by TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE(kind, recipe_key, date)
+        )""")
+    conn.execute("CREATE INDEX idx_freezer_reminders_due ON freezer_reminders(status, date, time)")
+    conn.execute("""
+        CREATE TABLE push_subscriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            endpoint TEXT NOT NULL UNIQUE,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            person TEXT CHECK(person IS NULL OR person IN ('michael','rachel')),
+            device_name TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            last_success_at TEXT,
+            last_error TEXT,
+            fail_count INTEGER NOT NULL DEFAULT 0
+        )""")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )""")
+    conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('vriezer_uithalen_tijd', '20:00')")
+    conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('vriezer_invriezen_tijd', '21:00')")
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -476,6 +543,8 @@ def init_db():
         reasons.append("voor-boodschappenlijst")
     if not _table_exists(conn, "fit_schemas"):
         reasons.append("voor-fitness")
+    if not _table_exists(conn, "freezer_reminders"):
+        reasons.append("voor-vriezerplan")
     if reasons:
         backup_db(conn, "-".join(reasons))
 
@@ -799,6 +868,15 @@ def init_db():
     conn.execute("BEGIN")
     try:
         _migrate_fitness(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+    # Vriezerplan + push subscriptions. Only new tables, all-or-nothing.
+    conn.execute("BEGIN")
+    try:
+        _migrate_freezer_plan(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

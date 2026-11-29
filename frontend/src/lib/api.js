@@ -102,6 +102,21 @@ export const api = {
   setFreezerItemExpiry: (id, data) => req('POST', `/freezer/${id}/expires`, data),
   deleteFreezerItem: (id) => req('DELETE', `/freezer/${id}`),
 
+  // Vriezerplan (freezer reminders) and push notifications
+  getFreezerPlan: () => req('GET', '/vriezerplan'),
+  addFreezerReminder: (data) => req('POST', '/vriezerplan', data),
+  updateFreezerReminder: (id, data) => req('PUT', `/vriezerplan/${id}`, data),
+  deleteFreezerReminder: (id) => req('DELETE', `/vriezerplan/${id}`),
+  setFreezerReminderStatus: (id, status, persoon) => req('POST', `/vriezerplan/${id}/status`, { status, persoon }),
+  getReminderSettings: () => req('GET', '/vriezerplan/instellingen'),
+  updateReminderSettings: (data) => req('PUT', '/vriezerplan/instellingen', data),
+  getPushKey: () => req('GET', '/vriezerplan/push/sleutel'),
+  subscribePush: (data) => req('POST', '/vriezerplan/apparaten', data),
+  checkPushDevice: (endpoint) => req('POST', '/vriezerplan/apparaten/check', { endpoint }),
+  unsubscribePush: (endpoint) => req('POST', '/vriezerplan/apparaten/afmelden', { endpoint }),
+  removePushDevice: (id) => req('DELETE', `/vriezerplan/apparaten/${id}`),
+  testPush: (endpoint) => req('POST', '/vriezerplan/push/test', { endpoint }),
+
   // Weight tracker (Gewicht)
   getWeightOverview: () => req('GET', '/weight/overview'),
   updateWeightProfile: (person, data) => req('PUT', `/weight/profiles/${person}`, data),

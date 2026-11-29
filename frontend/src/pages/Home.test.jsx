@@ -8,7 +8,7 @@ import { Meer } from './Meer'
 import { api } from '../lib/api'
 
 vi.mock('../lib/api', () => ({
-  api: { getHome: vi.fn(), addWeight: vi.fn(), addPointEntry: vi.fn(), createSession: vi.fn() },
+  api: { getHome: vi.fn(), addWeight: vi.fn(), addPointEntry: vi.fn(), createSession: vi.fn(), setFreezerReminderStatus: vi.fn() },
 }))
 
 function makeHome(over = {}) {
@@ -147,6 +147,32 @@ describe('Home', () => {
     renderHome()
     await screen.findByTestId('home-fitness')
     expect(screen.queryByTestId('home-workout-michael')).toBeNull()
+  })
+})
+
+describe('Home vriezer card', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('is hidden without reminders', async () => {
+    api.getHome.mockResolvedValue(makeHome({ vriezer: null }))
+    renderHome()
+    await screen.findByTestId('home-today')
+    expect(screen.queryByTestId('home-freezer')).toBeNull()
+  })
+
+  it('shows text, time and Gedaan / Overslaan', async () => {
+    const user = userEvent.setup()
+    api.getHome.mockResolvedValue(makeHome({ vriezer: { herinneringen: [
+      { id: 4, tekst: 'Chili uit de vriezer naar de koelkast', datum: '2026-11-28', tijd: '20:00', wanneer: 'vandaag', status: 'gepland', gemist: false },
+    ] } }))
+    api.setFreezerReminderStatus.mockResolvedValue({})
+    renderHome()
+    const card = await screen.findByTestId('home-freezer')
+    expect(within(card).getByText('Chili uit de vriezer naar de koelkast')).toBeInTheDocument()
+    expect(within(card).getByText(/Vandaag 20:00/)).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Overslaan' })).toBeInTheDocument()
+    await user.click(within(card).getByRole('button', { name: 'Gedaan' }))
+    expect(api.setFreezerReminderStatus).toHaveBeenCalledWith(4, 'gedaan', localStorage.getItem('receptapp_user') ?? null)
   })
 })
 

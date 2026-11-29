@@ -378,6 +378,7 @@ def set_slot(week_start: str, day: str, slot: str, body: PlanSlotIn, conn: Conne
     iso = _day_date(ws, day).isoformat()
     upsert_slot(conn, iso, slot, body)
     conn.commit()
+    _sync_freezer_plan(conn)
     return {"week_start": ws, "day": day, "date": iso, "slot": slot, **body.model_dump()}
 
 
@@ -389,6 +390,14 @@ def clear_slot(week_start: str, day: str, slot: str, conn: Connection = Depends(
     conn.execute("DELETE FROM plan_slots WHERE date = ? AND slot = ?", (iso, slot))
     conn.execute("DELETE FROM plan_slot_sides WHERE date = ? AND slot = ?", (iso, slot))
     conn.commit()
+    _sync_freezer_plan(conn)
+
+
+def _sync_freezer_plan(conn: Connection) -> None:
+    """Keep the automatic "uithalen" reminders in step right away (the
+    minute loop would also catch it)."""
+    from app.routers.freezer_plan import sync_with_planner
+    sync_with_planner(conn)
 
 
 @router.post("/{week_start}/{day}/{slot}/sides", status_code=201)

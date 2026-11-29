@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { Snowflake, X, ChefHat, Trash2, Pencil, Plus } from 'lucide-react'
+import { InlineConfirm } from '../components/InlineConfirm'
+import { FreezerPlanBlock } from '../components/FreezerPlanBlock'
 
 const AMBER_THRESHOLD_DAYS = 14 // matches backend FREEZER_BOOST_WINDOW_DAYS
 
@@ -38,6 +40,7 @@ export function Vriezer() {
   const [addModal, setAddModal] = useState(null) // { step: 'pick' | 'form', recipe, search, portions, frozenAt, expiresAt }
   const [consumeTarget, setConsumeTarget] = useState(null) // { item, portions }
   const [editingExpiryId, setEditingExpiryId] = useState(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
 
   useEffect(() => {
     load()
@@ -103,7 +106,7 @@ export function Vriezer() {
   }
 
   async function deleteItem(item) {
-    if (!confirm(`"${item.recipe_name}" uit de vriezer verwijderen?`)) return
+    setConfirmDeleteId(null)
     await api.deleteFreezerItem(item.id)
     setItems(list => list.filter(i => i.id !== item.id))
   }
@@ -142,7 +145,7 @@ export function Vriezer() {
                   <button onClick={() => setEditingExpiryId(id => (id === item.id ? null : item.id))} className="p-1 text-gray-400 hover:text-gray-600">
                     <Pencil size={12} />
                   </button>
-                  <button onClick={() => deleteItem(item)} className="p-1 text-gray-400 hover:text-red-500">
+                  <button onClick={() => setConfirmDeleteId(item.id)} className="p-1 text-gray-400 hover:text-red-500" aria-label="Verwijderen">
                     <Trash2 size={12} />
                   </button>
                 </div>
@@ -159,6 +162,12 @@ export function Vriezer() {
                   Gebruikt...
                 </button>
               </div>
+              {confirmDeleteId === item.id && (
+                <div className="mt-2">
+                  <InlineConfirm text={`"${item.recipe_name}" uit de vriezer verwijderen?`}
+                    onConfirm={() => deleteItem(item)} onCancel={() => setConfirmDeleteId(null)} />
+                </div>
+              )}
               {editingExpiryId === item.id && (
                 <input
                   type="date"
@@ -172,6 +181,8 @@ export function Vriezer() {
           ))}
         </div>
       )}
+
+      <FreezerPlanBlock />
 
       {addModal && (
         <div className="fixed inset-0 bg-black/40 z-[60] flex items-end">
