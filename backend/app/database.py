@@ -318,6 +318,147 @@ def _migrate_shopping(conn):
     sync_catalog(conn)
 
 
+DEFAULT_FIT_PREFERENCES = [
+    ("fijn", "Michael: vindt dumbbells fijn", "michael"),
+    ("liever_niet", "Michael: liever de Smith machine dan walking lunges (balanceren lastig)", "michael"),
+]
+
+
+def _migrate_fitness(conn):
+    """Fitness tracker (workout schemas, live log, exercise preferences). Only
+    new tables; points are written through the existing point_entries table.
+
+    fit_schemas: one per import; at most one active per person (partial
+    unique index). An older schema is switched off, never deleted, so its
+    log stays readable.
+    fit_workouts: A, B, C... of a schema, in rotation order (sort_order).
+    fit_items: the parts of a workout in order: kind 'kracht' (sets, reps
+    range, start weight, rest) or 'cardio' (minutes, role, distance).
+    start_changed_at is set only by an "update" import that changes weight or
+    reps, so the next workout starts from the new numbers instead of last time.
+    fit_alternatives: 0-2 swaps per strength exercise, own start weight.
+    fit_sessions: one logged workout. status 'bezig' (open, at most one per
+    person), 'gedaan' or 'niet_afgemaakt'. point_entry_id points to the
+    Sportschool entry this workout created (SET NULL if removed by hand).
+    fit_session_items / fit_sets: what was actually done. Names, targets and
+    rest time are copied in, so later schema changes never rewrite history.
+    fit_preferences: "fijn" / "liever_niet" lists per person.
+    """
+    if _table_exists(conn, "fit_schemas"):
+        return
+    conn.execute("""
+        CREATE TABLE fit_schemas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            person TEXT NOT NULL CHECK(person IN ('michael','rachel')),
+            name TEXT NOT NULL,
+            start_date TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+    conn.execute("CREATE UNIQUE INDEX fit_schemas_active ON fit_schemas(person) WHERE active = 1")
+    conn.execute("""
+        CREATE TABLE fit_workouts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            schema_id INTEGER NOT NULL REFERENCES fit_schemas(id) ON DELETE CASCADE,
+            code TEXT NOT NULL,
+            name TEXT,
+            sort_order INTEGER NOT NULL,
+            UNIQUE(schema_id, code)
+        )""")
+    conn.execute("""
+        CREATE TABLE fit_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            workout_id INTEGER NOT NULL REFERENCES fit_workouts(id) ON DELETE CASCADE,
+            sort_order INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('kracht','cardio')),
+            name TEXT NOT NULL,
+            explanation TEXT,
+            video_url TEXT,
+            sets INTEGER,
+            reps_min INTEGER,
+            reps_max INTEGER,
+            weight_kg REAL,
+            rest_seconds INTEGER,
+            minutes REAL,
+            role TEXT CHECK(role IN ('warming-up','afsluiter')),
+            distance_km REAL,
+            start_changed_at TEXT
+        )""")
+    conn.execute("""
+        CREATE TABLE fit_alternatives (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL REFERENCES fit_items(id) ON DELETE CASCADE,
+            sort_order INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            explanation TEXT,
+            video_url TEXT,
+            weight_kg REAL,
+            start_changed_at TEXT
+        )""")
+    conn.execute("""
+        CREATE TABLE fit_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            person TEXT NOT NULL CHECK(person IN ('michael','rachel')),
+            schema_id INTEGER REFERENCES fit_schemas(id) ON DELETE SET NULL,
+            workout_id INTEGER REFERENCES fit_workouts(id) ON DELETE SET NULL,
+            schema_name TEXT,
+            workout_code TEXT NOT NULL,
+            workout_name TEXT,
+            workout_date TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            status TEXT NOT NULL DEFAULT 'bezig' CHECK(status IN ('bezig','gedaan','niet_afgemaakt')),
+            point_entry_id INTEGER REFERENCES point_entries(id) ON DELETE SET NULL
+        )""")
+    conn.execute("CREATE UNIQUE INDEX fit_sessions_open ON fit_sessions(person) WHERE status = 'bezig'")
+    conn.execute("CREATE INDEX fit_sessions_date ON fit_sessions(person, workout_date)")
+    conn.execute("""
+        CREATE TABLE fit_session_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL REFERENCES fit_sessions(id) ON DELETE CASCADE,
+            item_id INTEGER REFERENCES fit_items(id) ON DELETE SET NULL,
+            sort_order INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('kracht','cardio')),
+            planned_name TEXT NOT NULL,
+            name TEXT NOT NULL,
+            alternative_id INTEGER REFERENCES fit_alternatives(id) ON DELETE SET NULL,
+            reps_min INTEGER,
+            reps_max INTEGER,
+            rest_seconds INTEGER,
+            role TEXT,
+            planned_minutes REAL,
+            minutes REAL,
+            distance_km REAL,
+            done INTEGER NOT NULL DEFAULT 0,
+            thumb INTEGER CHECK(thumb IN (-1, 1))
+        )""")
+    conn.execute("CREATE INDEX fit_session_items_session ON fit_session_items(session_id)")
+    conn.execute("""
+        CREATE TABLE fit_sets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_item_id INTEGER NOT NULL REFERENCES fit_session_items(id) ON DELETE CASCADE,
+            set_no INTEGER NOT NULL,
+            weight_kg REAL,
+            reps INTEGER,
+            done INTEGER NOT NULL DEFAULT 0,
+            done_at TEXT
+        )""")
+    conn.execute("CREATE INDEX fit_sets_item ON fit_sets(session_item_id)")
+    conn.execute("""
+        CREATE TABLE fit_preferences (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL CHECK(kind IN ('fijn','liever_niet')),
+            text TEXT NOT NULL,
+            who TEXT NOT NULL CHECK(who IN ('michael','rachel')),
+            noted_on TEXT NOT NULL DEFAULT (date('now')),
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )""")
+    for kind, text, who in DEFAULT_FIT_PREFERENCES:
+        conn.execute("INSERT INTO fit_preferences (kind, text, who, noted_on) VALUES (?, ?, ?, date('now', 'localtime'))",
+                     (kind, text, who))
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -333,6 +474,8 @@ def init_db():
         reasons.append("voor-puntensysteem")
     if not _table_exists(conn, "ingredient_catalog"):
         reasons.append("voor-boodschappenlijst")
+    if not _table_exists(conn, "fit_schemas"):
+        reasons.append("voor-fitness")
     if reasons:
         backup_db(conn, "-".join(reasons))
 
@@ -647,6 +790,15 @@ def init_db():
     conn.execute("BEGIN")
     try:
         _migrate_shopping(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+    # Fitness tracker. Only new tables, all-or-nothing, retried next start.
+    conn.execute("BEGIN")
+    try:
+        _migrate_fitness(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

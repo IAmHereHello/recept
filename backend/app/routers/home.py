@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 
 from app import shopping as S
 from app.database import get_db
-from app.routers import planner, points, shopping, weight
+from app.routers import fitness, planner, points, shopping, weight
 
 router = APIRouter(prefix="/home", tags=["home"])
 
@@ -59,7 +59,7 @@ def weigh_reminder(people: list[dict], today: date) -> Optional[dict]:
     return {"personen": missing} if missing else None
 
 
-def fitness_block(people: list[dict]) -> dict:
+def fitness_block(people: list[dict], conn: Optional[Connection] = None) -> dict:
     out = []
     for p in people:
         s = p["stats"]
@@ -71,6 +71,13 @@ def fitness_block(people: list[dict]) -> dict:
             # Positive = kilos lost since the first weigh-in.
             "kwijt_kg": None if change is None else round(-change, 1),
         })
+        if conn is not None:
+            w = fitness.person_summary(conn, p["person"])
+            out[-1]["workout"] = {
+                "schema": w["schema"]["naam"] if w["schema"] else None,
+                "volgende": None if not w["volgende"] else {"code": w["volgende"]["code"], "naam": w["volgende"]["naam"]},
+                "lopend": None if not w["lopend"] else {"id": w["lopend"]["id"], "code": w["lopend"]["code"]},
+            }
     return {"personen": out}
 
 
@@ -132,6 +139,6 @@ def home(conn: Connection = Depends(get_db)):
         "punten": points_block(conn),
         "weeg_herinnering": weigh_reminder(people, today),
         "menu": today_menu(conn, today),
-        "fitness": fitness_block(people),
+        "fitness": fitness_block(people, conn),
         "boodschappen": shopping_block(conn, today),
     }
