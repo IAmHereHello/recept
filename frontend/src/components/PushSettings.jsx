@@ -124,7 +124,7 @@ export function PushSettings() {
 
       {times && (
         <div className="mt-4">
-          <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">Standaardtijden vriezer</div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">Standaardtijden meldingen</div>
           <div className="grid grid-cols-2 gap-3">
             <label className="text-sm text-gray-700">
               Uithalen (avond ervoor)
@@ -137,6 +137,11 @@ export function PushSettings() {
                 className="mt-1 w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm" />
             </label>
           </div>
+          <label className="block text-sm text-gray-700 mt-3">
+            Melding klaarzetten voor morgen
+            <input type="time" value={times.klaarzetten || '21:00'} onChange={e => setTimes(t => ({ ...t, klaarzetten: e.target.value }))}
+              className="mt-1 w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm" />
+          </label>
           <button onClick={saveTimes} className={`${btn} mt-2 border border-gray-300 text-gray-700 hover:bg-white`}>
             {timesSaved ? 'Opgeslagen' : 'Tijden opslaan'}
           </button>

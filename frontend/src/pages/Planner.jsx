@@ -3,9 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { HealthBadge } from '../components/HealthBadge'
 import { PlanConflictDialog } from '../components/PlanConflictDialog'
+import { PlannerCookList } from '../components/CookPlan'
 import { getUser } from '../lib/user'
 import {
-  ChevronLeft, ChevronRight, Sparkles, Lock, Unlock, ShoppingCart, X, ChefHat, Snowflake, RefreshCw, CalendarPlus, Heart, Upload, BookOpen
+  ChevronLeft, ChevronRight, CookingPot, Sparkles, Lock, Unlock, ShoppingCart, X, ChefHat, Snowflake, RefreshCw, CalendarPlus, Heart, Upload, BookOpen
 } from 'lucide-react'
 
 // A planning week runs Sunday through Saturday.
@@ -64,6 +65,7 @@ export function Planner() {
   const [search, setSearch] = useState('')
   const [freezerConsumeTarget, setFreezerConsumeTarget] = useState(null) // { day, slot, freezerItemId, portions }
   const [planConflict, setPlanConflict] = useState(null)
+  const [cookPlan, setCookPlan] = useState([])
   const me = getUser()
 
   useEffect(() => {
@@ -74,7 +76,14 @@ export function Planner() {
     ]).finally(() => setLoading(false))
     setSuggestions(null)
     setRejected([])
+    loadCookPlan()
   }, [weekStart])
+
+  function loadCookPlan() {
+    const end = new Date(weekDate)
+    end.setDate(end.getDate() + 6)
+    return api.getCookPlan(weekStart, toISO(end)).then(r => setCookPlan(r.kookmomenten)).catch(() => setCookPlan([]))
+  }
 
   const visibleSuggestionIds = () =>
     Object.values(suggestions || {}).filter(Boolean).map(s => s.id)
@@ -342,10 +351,14 @@ export function Planner() {
             const iso = dayISO(weekDate, day)
             const isPast = iso < toISO(new Date())
             const suggestion = suggestions?.[day]
+            const cookItems = cookPlan.filter(c => c.datum === iso)
             return (
               <div key={day} className={`bg-white border border-gray-100 rounded-xl p-3 shadow-sm ${isPast ? 'opacity-50' : ''}`}>
                 <div className="flex items-baseline justify-between mb-1">
-                  <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{DAY_LABELS[day]}</span>
+                  <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-1">
+                    {DAY_LABELS[day]}
+                    {cookItems.length > 0 && <CookingPot size={13} className="text-green-600" aria-label="kookmomenten" data-testid={`cookpot-${iso}`} />}
+                  </span>
                   <span className="text-xs text-gray-400">
                     {new Date(`${iso}T12:00:00`).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}
                   </span>
@@ -375,6 +388,7 @@ export function Planner() {
                     />
                   ))}
                 </div>
+                <PlannerCookList items={cookItems} onChanged={loadCookPlan} />
               </div>
             )
           })}

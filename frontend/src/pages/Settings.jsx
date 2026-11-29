@@ -96,7 +96,7 @@ export function Settings() {
       <div className="mt-8 pt-6 border-t border-gray-100">
         <h2 className="text-sm font-semibold text-gray-900 mb-2">Weekmenu</h2>
         <div className="flex flex-wrap gap-2">
-          {[['/voorkeuren', 'Voorkeuren'], ['/importeren/recept', 'Importeren'], ['/importeren/vriezerplan', 'Vriezerplan importeren'], ['/overzicht', 'Overzicht']].map(([to, label]) => (
+          {[['/voorkeuren', 'Voorkeuren'], ['/importeren/recept', 'Importeren'], ['/importeren/vriezerplan', 'Vriezerplan importeren'], ['/importeren/kookplan', 'Kookplan importeren'], ['/overzicht', 'Overzicht']].map(([to, label]) => (
             <Link key={to} to={to} className="border border-gray-300 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-white transition">
               {label}
             </Link>

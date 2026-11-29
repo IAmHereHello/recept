@@ -526,6 +526,53 @@ def _migrate_freezer_plan(conn):
     conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('vriezer_invriezen_tijd', '21:00')")
 
 
+def _migrate_cook_plan(conn):
+    """Kookplan: cooking / prep moments per date with how the portions are
+    divided (eat today, lunch box for later, freezer, left over). Only new
+    tables plus one nullable column on freezer_reminders that links the
+    invriezen/uithalen reminders a cook moment made.
+
+    cook_plan_items: one moment; date + recipe_key + kind is the import key.
+    cook_plan_parts: its destinations in order. destination 'vandaag' uses the
+    moment's date; 'over' only has portions (michael/rachel stay 0).
+    """
+    if _table_exists(conn, "cook_plan_items"):
+        return
+    conn.execute("""
+        CREATE TABLE cook_plan_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('koken','klaarzetten')),
+            recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+            recipe_name TEXT NOT NULL,
+            recipe_key TEXT NOT NULL,
+            portions REAL NOT NULL CHECK(portions > 0),
+            note TEXT,
+            done INTEGER NOT NULL DEFAULT 0,
+            done_at TEXT,
+            done_by TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE(date, recipe_key, kind)
+        )""")
+    conn.execute("""
+        CREATE TABLE cook_plan_parts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL REFERENCES cook_plan_items(id) ON DELETE CASCADE,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            destination TEXT NOT NULL CHECK(destination IN ('vandaag','bakje','vriezer','over')),
+            date TEXT,
+            slot TEXT CHECK(slot IS NULL OR slot IN ('ontbijt','lunch','diner','snack')),
+            michael REAL NOT NULL DEFAULT 0,
+            rachel REAL NOT NULL DEFAULT 0,
+            portions REAL
+        )""")
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(freezer_reminders)").fetchall()]
+    if "cook_item_id" not in cols:
+        conn.execute("ALTER TABLE freezer_reminders ADD COLUMN cook_item_id INTEGER")
+    conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('kookplan_klaarzetten_tijd', '21:00')")
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -545,6 +592,8 @@ def init_db():
         reasons.append("voor-fitness")
     if not _table_exists(conn, "freezer_reminders"):
         reasons.append("voor-vriezerplan")
+    if not _table_exists(conn, "cook_plan_items"):
+        reasons.append("voor-kookplan")
     if reasons:
         backup_db(conn, "-".join(reasons))
 
@@ -877,6 +926,15 @@ def init_db():
     conn.execute("BEGIN")
     try:
         _migrate_freezer_plan(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+    # Kookplan. New tables + one nullable column, all-or-nothing.
+    conn.execute("BEGIN")
+    try:
+        _migrate_cook_plan(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

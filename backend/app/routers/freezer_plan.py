@@ -578,7 +578,7 @@ def set_status(rid: int, payload: dict = Body(...), conn: Connection = Depends(g
 
 @router.get("/instellingen")
 def read_settings(conn: Connection = Depends(get_db)):
-    return get_settings(conn)
+    return get_settings(conn) | {k: v for hook in SETTINGS_READERS for k, v in hook(conn).items()}
 
 
 @router.put("/instellingen")

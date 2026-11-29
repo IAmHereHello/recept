@@ -8,7 +8,7 @@ import { Meer } from './Meer'
 import { api } from '../lib/api'
 
 vi.mock('../lib/api', () => ({
-  api: { getHome: vi.fn(), addWeight: vi.fn(), addPointEntry: vi.fn(), createSession: vi.fn(), setFreezerReminderStatus: vi.fn() },
+  api: { getHome: vi.fn(), addWeight: vi.fn(), addPointEntry: vi.fn(), createSession: vi.fn(), setFreezerReminderStatus: vi.fn(), setCookPlanDone: vi.fn() },
 }))
 
 function makeHome(over = {}) {
@@ -173,6 +173,48 @@ describe('Home vriezer card', () => {
     expect(within(card).getByRole('button', { name: 'Overslaan' })).toBeInTheDocument()
     await user.click(within(card).getByRole('button', { name: 'Gedaan' }))
     expect(api.setFreezerReminderStatus).toHaveBeenCalledWith(4, 'gedaan', localStorage.getItem('receptapp_user') ?? null)
+  })
+})
+
+const COOK = { id: 1, datum: '2026-11-28', soort: 'koken', recept: 'Chili con carne met rijst', recept_id: 9, porties: 10, notitie: null,
+  regels: ['Vanavond eten: M 1¾ · R 1½', 'Bakje ma diner: M 1¾ · R 1½', 'Vriezer voor wo diner: M 1¾ · R 1½', 'Over: ¼'], bakjes: 1, klaar: false }
+const PREP = { id: 2, datum: '2026-11-28', soort: 'klaarzetten', recept: 'Overnight oats', recept_id: 5, porties: 2.75, notitie: 'voor maandagochtend',
+  regels: ['Bakje zo ontbijt: M 1½ · R 1¼'], bakjes: 1, klaar: true }
+
+describe('Home kookplan blocks', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('are hidden without cook moments today', async () => {
+    api.getHome.mockResolvedValue(makeHome({ kookplan: null }))
+    renderHome()
+    await screen.findByTestId('home-today')
+    expect(screen.queryByTestId('home-cookplan')).toBeNull()
+    expect(screen.queryByTestId('home-prep')).toBeNull()
+  })
+
+  it('show the division, start cooking with total portions and tick off', async () => {
+    const user = userEvent.setup()
+    api.getHome.mockResolvedValue(makeHome({ kookplan: { datum: '2026-11-28', koken: [COOK], klaarzetten: [PREP] } }))
+    api.createSession.mockResolvedValue({ id: 33 })
+    api.setCookPlanDone.mockResolvedValue({})
+    renderHome()
+    const cook = await screen.findByTestId('home-cookplan')
+    expect(within(cook).getByText('Vandaag koken & preppen')).toBeInTheDocument()
+    expect(within(cook).getByText('Vanavond eten: M 1¾ · R 1½')).toBeInTheDocument()
+    expect(within(cook).getByText('Over: ¼')).toBeInTheDocument()
+    expect(within(cook).getByText(/10 porties/)).toBeInTheDocument()
+    expect(within(cook).getByRole('link', { name: 'Chili con carne met rijst' })).toHaveAttribute('href', '/recipes/9')
+
+    const prep = screen.getByTestId('home-prep')
+    expect(within(prep).getByText('Klaarzetten voor morgen')).toBeInTheDocument()
+    expect(within(prep).getByRole('checkbox', { name: 'Klaar' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('cook-moment-2').className).toContain('opacity-50')
+
+    await user.click(within(cook).getByRole('checkbox', { name: 'Klaar' }))
+    expect(api.setCookPlanDone).toHaveBeenCalledWith(1, true, localStorage.getItem('receptapp_user') ?? null)
+
+    await user.click(within(cook).getByRole('button', { name: /Start koken/ }))
+    expect(await screen.findByText('KOOKMODUS')).toBeInTheDocument()
   })
 })
 
