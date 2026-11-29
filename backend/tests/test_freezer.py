@@ -1,3 +1,4 @@
+import calendar
 from datetime import date
 from tests.conftest import make_recipe
 
@@ -15,10 +16,11 @@ def test_create_freezer_item_defaults_to_three_month_expiry(client):
 
     frozen = date.fromisoformat(item["frozen_at"])
     expires = date.fromisoformat(item["expires_at"])
+    year = frozen.year + (1 if frozen.month + 3 > 12 else 0)
+    month = (frozen.month + 3 - 1) % 12 + 1
+    # 29 Nov + 3 months = 28 Feb (short month): the day is clamped.
     assert (expires.year, expires.month, expires.day) == (
-        frozen.year + (1 if frozen.month + 3 > 12 else 0),
-        (frozen.month + 3 - 1) % 12 + 1,
-        frozen.day,
+        year, month, min(frozen.day, calendar.monthrange(year, month)[1]),
     )
 
 

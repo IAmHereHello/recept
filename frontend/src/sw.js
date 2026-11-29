@@ -68,3 +68,61 @@ self.addEventListener('fetch', event => {
     )
   )
 })
+
+// ---- Push notifications (vriezerplan reminders)
+// The message arrives encrypted from Google's push service, not through
+// Cloudflare, so it is shown even when the Cloudflare Access login has
+// expired. Only opening the app after a tap needs a valid login.
+self.addEventListener('push', event => {
+  let data = {}
+  try {
+    data = event.data ? event.data.json() : {}
+  } catch {
+    data = { body: event.data ? event.data.text() : '' }
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'ReceptApp', {
+      body: data.body || '',
+      icon: '/icon-192.png',
+      tag: data.tag || undefined,
+      renotify: Boolean(data.tag),
+      data: { url: data.url || '/vriezer' },
+    })
+  )
+})
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  const url = new URL(event.notification.data?.url || '/vriezer', self.location.origin).href
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    for (const client of windows) {
+      if (client.url.startsWith(self.location.origin)) {
+        try {
+          const navigated = await client.navigate(url)
+          return (navigated || client).focus()
+        } catch {
+          // not controlled by this worker: fall through and open a new window
+        }
+      }
+    }
+    return self.clients.openWindow(url)
+  })())
+})
+
+// The browser can renew a subscription by itself; register the new one so
+// reminders keep arriving. Best effort: fails quietly if the Cloudflare login
+// expired (then pressing "Meldingen aanzetten" again fixes it).
+self.addEventListener('pushsubscriptionchange', event => {
+  event.waitUntil((async () => {
+    const old = event.oldSubscription
+    const sub = event.newSubscription ||
+      await self.registration.pushManager.subscribe(old?.options || { userVisibleOnly: true })
+    await fetch('/api/vriezerplan/apparaten', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...sub.toJSON(), oud_endpoint: old?.endpoint, naam: 'Telefoon (vernieuwd)' }),
+    })
+  })().catch(() => {}))
+})

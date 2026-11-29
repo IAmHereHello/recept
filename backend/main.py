@@ -1,4 +1,8 @@
+import asyncio
+import logging
+import os
 import subprocess
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
@@ -7,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import UPLOAD_DIR
 from app.database import init_db
-from app.routers import recipes, sessions, planner, import_recipe, freezer, dashboard, printing, preferences, weekmenu, weight, points, shopping, home, fitness
+from app.routers import recipes, sessions, planner, import_recipe, freezer, dashboard, printing, preferences, weekmenu, weight, points, shopping, home, fitness, freezer_plan
 
 
 def _get_git_hash() -> str:
@@ -24,10 +28,28 @@ def _get_git_hash() -> str:
 GIT_HASH = _get_git_hash()
 
 
+async def _reminder_loop():
+    """Every minute: sync the vriezerplan with the planner and send due push
+    notifications. The first round runs right after start, which is also how
+    reminders missed while the Pi was off (at most 2 hours) still go out."""
+    await asyncio.sleep(5)
+    while True:
+        try:
+            await asyncio.to_thread(freezer_plan.tick)
+        except Exception:
+            logging.getLogger("vriezerplan").exception("Herinneringen controleren mislukt")
+        await asyncio.sleep(60 - time.time() % 60 + 1)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    task = None
+    if os.environ.get("RECEPT_SCHEDULER", "aan") != "uit":
+        task = asyncio.create_task(_reminder_loop())
     yield
+    if task:
+        task.cancel()
 
 
 app = FastAPI(title="ReceptApp", lifespan=lifespan)
@@ -55,6 +77,7 @@ app.include_router(points.router)
 app.include_router(shopping.router)
 app.include_router(home.router)
 app.include_router(fitness.router)
+app.include_router(freezer_plan.router)
 
 
 @app.get("/health")

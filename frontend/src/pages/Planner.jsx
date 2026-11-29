@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { HealthBadge } from '../components/HealthBadge'
 import { PlanConflictDialog } from '../components/PlanConflictDialog'
@@ -46,7 +46,12 @@ function dayISO(weekDate, day) {
 }
 
 export function Planner() {
-  const [weekDate, setWeekDate] = useState(() => getSunday(new Date()))
+  const [searchParams] = useSearchParams()
+  // ?datum=JJJJ-MM-DD (from a notification) opens the week of that day.
+  const [weekDate, setWeekDate] = useState(() => {
+    const d = searchParams.get('datum')
+    return getSunday(d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`) : new Date())
+  })
   const weekStart = toISO(weekDate)
   const [plan, setPlan] = useState({})
   const [suggestions, setSuggestions] = useState(null)

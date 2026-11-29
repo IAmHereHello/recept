@@ -22,3 +22,6 @@ Thumbs.db
 # Editor
 .vscode/
 *.swp
+
+# Web Push keys (VAPID), made on first start
+backend/secrets/
