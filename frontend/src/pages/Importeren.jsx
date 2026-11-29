@@ -77,6 +77,27 @@ const KINDS = {
       ],
     },
   },
+  schema: {
+    label: 'Workoutschema',
+    help: 'Een volledig schema voor één persoon; het wordt het actieve schema (het vorige blijft bewaard met logboek). soort is "kracht" (sets, herhalingen als "8-12" of 10, gewicht in kg of leeg voor lichaamsgewicht, rust in seconden, standaard 90, 0-2 alternatieven) of "cardio" (minuten, rol "warming-up" of "afsluiter", optioneel afstand in km). Alleen iets aanpassen in het actieve schema: "bijwerken": true en per oefening de huidige naam als sleutel.',
+    example: {
+      persoon: 'rachel', naam: 'Schema december', startdatum: '2026-12-01',
+      workouts: [
+        { code: 'A', naam: 'Hele lichaam A', onderdelen: [
+          { soort: 'cardio', naam: 'Fiets', minuten: 10, rol: 'warming-up' },
+          { soort: 'kracht', naam: 'Leg press', uitleg: 'Voeten op heupbreedte, knieën niet op slot.', video: 'https://www.youtube.com/watch?v=...', sets: 3, herhalingen: '10-12', gewicht: 40, rust: 90,
+            alternatieven: [{ naam: 'Goblet squat', uitleg: 'Dumbbell voor de borst.', video: 'https://www.youtube.com/watch?v=...', gewicht: 8 }] },
+        ] },
+      ],
+    },
+  },
+  oefenvoorkeuren: {
+    label: 'Oefenvoorkeuren',
+    help: 'soort is "fijn" of "liever_niet", wie is michael of rachel. Een tekst die er al staat wordt overgeslagen.',
+    example: {
+      voorkeuren: [{ soort: 'fijn', tekst: 'Rachel: vindt het kabelstation fijn', wie: 'rachel' }],
+    },
+  },
 }
 
 function ResultList({ title, items }) {
@@ -193,6 +214,9 @@ export function Importeren() {
           )}
           {result.ok && kind === 'catalogus' && (
             <Link to="/boodschappen/catalogus" className="mt-2 inline-block text-sm underline">Naar de catalogus</Link>
+          )}
+          {result.ok && kind === 'oefenvoorkeuren' && (
+            <Link to="/fitness/oefenvoorkeuren" className="mt-2 inline-block text-sm underline">Naar de oefenvoorkeuren</Link>
           )}
           {result.ok && kind === 'planning' && result.week_start && (
             <Link to="/plan" className="mt-2 inline-block text-sm underline">Naar de planner</Link>

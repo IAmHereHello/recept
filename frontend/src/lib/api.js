@@ -141,6 +141,23 @@ export const api = {
   deleteDepartment: (id) => req('DELETE', `/shopping/departments/${id}`),
   reorderDepartments: (ids) => req('PUT', '/shopping/departments/order', { ids }),
 
+  // Fitness (schemas, live workout log, history, exercise preferences)
+  getFitnessOverview: () => req('GET', '/fitness/overzicht'),
+  getFitnessSchema: (person) => req('GET', `/fitness/schema/${person}`),
+  startWorkout: (person, workoutId) => req('POST', '/fitness/sessies', { persoon: person, ...(workoutId ? { workout_id: workoutId } : {}) }),
+  getWorkout: (id) => req('GET', `/fitness/sessies/${id}`),
+  updateWorkoutSet: (setId, data) => req('PUT', `/fitness/sets/${setId}`, data),
+  switchExercise: (partId, alternativeId) => req('POST', `/fitness/onderdelen/${partId}/wissel`, { alternatief_id: alternativeId }),
+  updateWorkoutPart: (partId, data) => req('PUT', `/fitness/onderdelen/${partId}`, data),
+  finishWorkout: (id, force = false) => req('POST', `/fitness/sessies/${id}/afronden`, { toch_opslaan: force }),
+  deleteWorkout: (id) => req('DELETE', `/fitness/sessies/${id}`),
+  getWorkoutHistory: (person) => req('GET', `/fitness/geschiedenis/${person}`),
+  getExerciseDetail: (person, name) => req('GET', `/fitness/oefening/${person}?naam=${encodeURIComponent(name)}`),
+  getFitPreferences: () => req('GET', '/fitness/voorkeuren'),
+  createFitPreference: (data) => req('POST', '/fitness/voorkeuren', data),
+  updateFitPreference: (id, data) => req('PUT', `/fitness/voorkeuren/${id}`, data),
+  deleteFitPreference: (id) => req('DELETE', `/fitness/voorkeuren/${id}`),
+
   // Home page (points, weigh reminder, today, fitness, open shopping lines)
   getHome: () => req('GET', '/home'),
 

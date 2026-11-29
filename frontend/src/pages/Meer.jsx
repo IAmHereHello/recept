@@ -7,7 +7,7 @@ const MEER_ITEMS = [
   { to: '/boodschappen/catalogus', icon: Library, label: 'Boodschappen-catalogus', sub: 'Ingrediënten, AH-producten, meestal in huis' },
   { to: '/boodschappen/instellingen', icon: RouteIcon, label: 'Afdelingen (looproute)', sub: 'Volgorde van de winkel' },
   { to: '/punten/instellingen', icon: Trophy, label: 'Punten-instellingen', sub: 'Activiteiten, regels en mijlpalen' },
-  { to: '/importeren', icon: Upload, label: 'Importeren', sub: 'Recepten, planning, punten of catalogus uit JSON' },
+  { to: '/importeren', icon: Upload, label: 'Importeren', sub: 'Recepten, planning, punten, catalogus of workoutschema uit JSON' },
 ]
 
 export function Meer() {

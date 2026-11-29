@@ -127,6 +127,27 @@ describe('Home', () => {
     expect(screen.getByTestId('home-fitness')).toHaveTextContent('1,5 kg eraf sinds de start')
     expect(screen.getByTestId('home-fitness')).toHaveTextContent('nog geen weging')
   })
+
+  it('shows the next workout per person, or continue for an open one', async () => {
+    const home = makeHome()
+    home.fitness.personen[0].workout = { schema: 'Schema december', volgende: { code: 'B', naam: null }, lopend: null }
+    home.fitness.personen[1].workout = { schema: 'Schema december', volgende: { code: 'A', naam: null }, lopend: { id: 9, code: 'A' } }
+    api.getHome.mockResolvedValue(home)
+    renderHome()
+    const m = await screen.findByTestId('home-workout-michael')
+    expect(m).toHaveTextContent('Volgende workout: B')
+    expect(within(m).getByRole('link', { name: /Start/ })).toHaveAttribute('href', '/fitness/start?persoon=michael')
+    expect(within(screen.getByTestId('home-workout-rachel')).getByRole('link', { name: /Ga verder/ })).toHaveAttribute('href', '/fitness/workout/9')
+  })
+
+  it('shows no workout row without a schema', async () => {
+    const home = makeHome()
+    home.fitness.personen[0].workout = { schema: null, volgende: null, lopend: null }
+    api.getHome.mockResolvedValue(home)
+    renderHome()
+    await screen.findByTestId('home-fitness')
+    expect(screen.queryByTestId('home-workout-michael')).toBeNull()
+  })
 })
 
 describe('Nav and Meer', () => {

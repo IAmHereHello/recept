@@ -57,7 +57,8 @@ ReceptApp/
 │           ├── weekmenu.py      # JSON import (recept/planning/beoordelingen/voorkeuren) + /export read-out
 │           ├── weight.py        # Weight tracker (profiles, weekly weigh-ins, stats, kcal target)
 │           ├── points.py        # Punten: team points, automatic weigh/bonus/streak points, milestones, JSON import
-│           └── home.py          # GET /home: points summary, Saturday weigh reminder, today, fitness, open shopping lines
+│           ├── home.py          # GET /home: points summary, Saturday weigh reminder, today, fitness, open shopping lines
+│           └── fitness.py       # Fitness tracker: schemas (import + bijwerken), live workout log, Sportschool points, history, oefenvoorkeuren, export part
 └── frontend/
     ├── vite.config.js
     ├── vitest.config.js
