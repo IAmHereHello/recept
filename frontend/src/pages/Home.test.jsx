@@ -1,0 +1,147 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { Home } from './Home'
+import { Nav } from '../components/Nav'
+import { Meer } from './Meer'
+import { api } from '../lib/api'
+
+vi.mock('../lib/api', () => ({
+  api: { getHome: vi.fn(), addWeight: vi.fn(), addPointEntry: vi.fn(), createSession: vi.fn() },
+}))
+
+function makeHome(over = {}) {
+  return {
+    vandaag: '2026-11-28',
+    punten: {
+      teamtotaal: 120,
+      volgende_mijlpaal: { punten: 250, beloning: '', nog_nodig: 130, voortgang_procent: 48 },
+      sport_deze_week: { michael: 2, rachel: 1 },
+      weekbonus: { behaald: false, nodig_per_persoon: 2, nog: { michael: 0, rachel: 1 }, punten: 15, tekst: 'Weekbonus: Rachel nog 1×' },
+      activiteiten: [
+        { id: 1, naam: 'Sportschool', punten: 10, sport: true, omschrijving_verplicht: false, actief: true },
+        { id: 2, naam: 'Bruiloft-taak afgerond', punten: 5, sport: false, omschrijving_verplicht: true, actief: true },
+      ],
+    },
+    weeg_herinnering: null,
+    menu: {
+      datum: '2026-11-28',
+      vakken: [
+        { vak: 'lunch', recept_id: 3, recept: 'Wrap', porties_michael: 1, porties_rachel: 1, bijgerechten: [], kcal_michael: 400, kcal_rachel: 400, uit_vriezer: false },
+        { vak: 'diner', recept_id: 7, recept: 'Pasta pesto', porties_michael: 1.5, porties_rachel: 1, bijgerechten: ['Salade'], kcal_michael: null, kcal_rachel: null, uit_vriezer: false },
+      ],
+      totaal: { kcal_michael: 400, kcal_rachel: 400, onvolledig: true },
+    },
+    fitness: { personen: [
+      { persoon: 'michael', naam: 'Michael', huidig_kg: 90.5, laatste_weging: '2026-11-24', start_kg: 92, kwijt_kg: 1.5 },
+      { persoon: 'rachel', naam: 'Rachel', huidig_kg: null, laatste_weging: null, start_kg: null, kwijt_kg: null },
+    ] },
+    boodschappen: { open: 7, van: '2026-11-29', tot: '2026-12-05' },
+    ...over,
+  }
+}
+
+function renderHome(path = '/') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/recipes/:id/cook" element={<div>KOOKMODUS</div>} />
+        <Route path="/meer" element={<Meer />} />
+      </Routes>
+      <Nav />
+    </MemoryRouter>
+  )
+}
+
+describe('Home', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.setItem('receptapp_user', 'rachel')
+    api.getHome.mockResolvedValue(makeHome())
+  })
+
+  it('shows greeting, points, weekbonus text and empty reward', async () => {
+    renderHome()
+    expect(await screen.findByText('Hoi Rachel')).toBeInTheDocument()
+    expect(screen.getByTestId('home-team-total')).toHaveTextContent('120')
+    expect(screen.getByText('Beloning nog invullen')).toBeInTheDocument()
+    expect(screen.getByTestId('home-weekbonus')).toHaveTextContent('Weekbonus: Rachel nog 1×')
+  })
+
+  it('shows today with incomplete kcal, a big dinner button and starts cooking', async () => {
+    api.createSession.mockResolvedValue({ id: 55 })
+    const user = userEvent.setup()
+    renderHome()
+    const diner = await screen.findByTestId('today-diner')
+    expect(within(diner).getByText('Pasta pesto')).toHaveAttribute('href', '/recipes/7')
+    expect(screen.getByTestId('today-total')).toHaveTextContent('onvolledig')
+    await user.click(within(diner).getByRole('button', { name: /Start koken/ }))
+    expect(api.createSession).toHaveBeenCalledWith({ recipe_id: 7, cooked_by: 'rachel', cooking_mode: true })
+    expect(await screen.findByText('KOOKMODUS')).toBeInTheDocument()
+  })
+
+  it('shows "Niets gepland" with a planner link when nothing is planned', async () => {
+    api.getHome.mockResolvedValue(makeHome({ menu: { datum: '2026-11-28', vakken: [], totaal: null } }))
+    renderHome()
+    expect(await screen.findByText('Niets gepland')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Naar de planner/ })).toHaveAttribute('href', '/plan')
+  })
+
+  it('has no weigh card without a reminder', async () => {
+    renderHome()
+    await screen.findByText('Hoi Rachel')
+    expect(screen.queryByTestId('home-weigh')).toBeNull()
+  })
+
+  it('saves a weigh-in from the Saturday reminder and reloads', async () => {
+    api.getHome.mockResolvedValueOnce(makeHome({ weeg_herinnering: { personen: [{ persoon: 'rachel', naam: 'Rachel' }] } }))
+    api.addWeight.mockResolvedValue({})
+    const user = userEvent.setup()
+    renderHome()
+    await user.type(await screen.findByLabelText(/Rachel/), '70,46')
+    await user.click(within(screen.getByTestId('home-weigh')).getByRole('button', { name: 'Opslaan' }))
+    expect(api.addWeight).toHaveBeenCalledWith('rachel', expect.objectContaining({ weight_kg: 70.5, overwrite: false }))
+    expect(api.getHome).toHaveBeenCalledTimes(2)
+  })
+
+  it('+ Sport defaults to the device user and requires a description for the wedding task', async () => {
+    api.addPointEntry.mockResolvedValue({})
+    const user = userEvent.setup()
+    renderHome()
+    await user.click(await screen.findByRole('button', { name: /Sport/ }))
+    expect(screen.getByRole('button', { name: 'Rachel' })).toHaveAttribute('aria-pressed', 'true')
+    await user.selectOptions(screen.getByLabelText('Activiteit'), '2')
+    await user.click(screen.getByRole('button', { name: 'Opslaan' }))
+    expect(screen.getByText('Vul een korte omschrijving in')).toBeInTheDocument()
+    expect(api.addPointEntry).not.toHaveBeenCalled()
+    await user.type(screen.getByLabelText(/omschrijving/), 'DJ geboekt')
+    await user.click(screen.getByRole('button', { name: 'Opslaan' }))
+    expect(api.addPointEntry).toHaveBeenCalledWith(expect.objectContaining({ person: 'rachel', activity_id: 2, description: 'DJ geboekt' }))
+  })
+
+  it('shows open shopping lines and fitness numbers', async () => {
+    renderHome()
+    expect(await screen.findByTestId('home-shopping')).toHaveTextContent('7 open')
+    expect(screen.getByTestId('home-fitness')).toHaveTextContent('1,5 kg eraf sinds de start')
+    expect(screen.getByTestId('home-fitness')).toHaveTextContent('nog geen weging')
+  })
+})
+
+describe('Nav and Meer', () => {
+  beforeEach(() => api.getHome.mockResolvedValue(makeHome()))
+
+  it('has four tabs in order', async () => {
+    renderHome()
+    const nav = screen.getByRole('navigation')
+    expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual(['Home', 'Planner', 'Fitness', 'Meer'])
+  })
+
+  it('Meer lists the pages', () => {
+    renderHome('/meer')
+    for (const label of ['Recepten', 'Instellingen', 'Boodschappen-catalogus', 'Afdelingen (looproute)', 'Punten-instellingen', 'Importeren']) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+  })
+})

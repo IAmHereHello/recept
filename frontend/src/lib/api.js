@@ -141,6 +141,9 @@ export const api = {
   deleteDepartment: (id) => req('DELETE', `/shopping/departments/${id}`),
   reorderDepartments: (ids) => req('PUT', '/shopping/departments/order', { ids }),
 
+  // Home page (points, weigh reminder, today, fitness, open shopping lines)
+  getHome: () => req('GET', '/home'),
+
   // Health / version — served at /health directly, not under /api
   getHealth: () => fetch('/health').then(res => res.json()),
 }

@@ -28,6 +28,14 @@ export function RecipeList() {
     r.name.toLowerCase().includes(search.toLowerCase())
   )
 
+  // Highlights only on the plain, unfiltered list (they'd be confusing next
+  // to search results).
+  const showHighlights = !loading && !search && vegetarian === null && baking === null && !difficulty
+  const recent = recipes.filter(r => r.last_cooked)
+    .sort((a, b) => b.last_cooked.localeCompare(a.last_cooked)).slice(0, 8)
+  const topRated = recipes.filter(r => r.avg_rating)
+    .sort((a, b) => b.avg_rating - a.avg_rating).slice(0, 8)
+
   return (
     <div className="w-full p-4 pb-24 max-w-lg mx-auto">
       <div className="flex items-center justify-between mb-4 mt-4">
@@ -36,7 +44,7 @@ export function RecipeList() {
           to="/recipes/new"
           className="flex items-center gap-1.5 bg-green-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition"
         >
-          <Plus size={16} /> Nieuw
+          <Plus size={16} /> Recept
         </Link>
       </div>
 
@@ -76,6 +84,16 @@ export function RecipeList() {
           </button>
         ))}
       </div>
+
+      {showHighlights && (
+        <>
+          <Highlights title="Recent gekookt" recipes={recent} />
+          <Highlights title="Best beoordeeld" recipes={topRated} rating />
+          {(recent.length > 0 || topRated.length > 0) && (
+            <h2 className="text-sm font-semibold text-gray-900 mb-2">Alle recepten</h2>
+          )}
+        </>
+      )}
 
       {loading ? (
         <div className="text-center py-16 text-gray-400">Laden...</div>
@@ -118,5 +136,29 @@ export function RecipeList() {
         </div>
       )}
     </div>
+  )
+}
+
+function Highlights({ title, recipes, rating = false }) {
+  if (recipes.length === 0) return null
+  return (
+    <section className="mb-5">
+      <h2 className="text-sm font-semibold text-gray-900 mb-2">{title}</h2>
+      <div className="flex gap-3 overflow-x-auto pb-1 -mx-4 px-4 snap-x">
+        {recipes.map(r => (
+          <Link key={r.id} to={`/recipes/${r.id}`} className="w-28 shrink-0 snap-start">
+            {r.cover_photo ? (
+              <img src={r.cover_photo} alt="" className="w-28 h-20 rounded-lg object-cover" />
+            ) : (
+              <div className="w-28 h-20 rounded-lg bg-gray-100 flex items-center justify-center">
+                <ChefHat size={24} className="text-gray-300" />
+              </div>
+            )}
+            <div className="text-xs font-medium text-gray-900 mt-1 line-clamp-2">{r.name}</div>
+            {rating && r.avg_rating && <StarRating value={r.avg_rating} readonly size={3} />}
+          </Link>
+        ))}
+      </div>
+    </section>
   )
 }
