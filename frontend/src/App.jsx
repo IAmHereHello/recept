@@ -22,6 +22,8 @@ import { PuntenInstellingen } from './pages/PuntenInstellingen'
 import { Boodschappen } from './pages/Boodschappen'
 import { Catalogus } from './pages/Catalogus'
 import { BoodschappenInstellingen } from './pages/BoodschappenInstellingen'
+import { Fitness } from './pages/Fitness'
+import { Meer } from './pages/Meer'
 
 export default function App() {
   return (
@@ -47,6 +49,8 @@ export default function App() {
         <Route path="/importeren/:soort" element={<Importeren />} />
         <Route path="/voorkeuren" element={<Voorkeuren />} />
         <Route path="/overzicht" element={<Overzicht />} />
+        <Route path="/fitness" element={<Fitness />} />
+        <Route path="/meer" element={<Meer />} />
       </Routes>
       <Nav />
       <ReviewGate />

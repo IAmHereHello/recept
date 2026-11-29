@@ -5,7 +5,7 @@ import { HealthBadge } from '../components/HealthBadge'
 import { PlanConflictDialog } from '../components/PlanConflictDialog'
 import { getUser } from '../lib/user'
 import {
-  ChevronLeft, ChevronRight, Sparkles, Lock, Unlock, ShoppingCart, X, ChefHat, Snowflake, RefreshCw, CalendarPlus, Heart, Upload
+  ChevronLeft, ChevronRight, Sparkles, Lock, Unlock, ShoppingCart, X, ChefHat, Snowflake, RefreshCw, CalendarPlus, Heart, Upload, BookOpen
 } from 'lucide-react'
 
 // A planning week runs Sunday through Saturday.
@@ -252,6 +252,21 @@ export function Planner() {
         <h1 className="text-2xl font-bold text-gray-900">Maaltijdplanner</h1>
       </div>
 
+      <div className="grid grid-cols-2 gap-3 mb-4">
+        <Link
+          to="/recipes"
+          className="flex items-center justify-center gap-2 bg-white border-2 border-green-600 text-green-700 py-3 rounded-xl text-sm font-semibold hover:bg-green-50 transition"
+        >
+          <BookOpen size={18} /> Recepten
+        </Link>
+        <Link
+          to={`/boodschappen?van=${weekStart}&tot=${dayISO(weekDate, 'sat')}`}
+          className="flex items-center justify-center gap-2 bg-green-600 text-white py-3 rounded-xl text-sm font-semibold hover:bg-green-700 transition"
+        >
+          <ShoppingCart size={18} /> Boodschappen
+        </Link>
+      </div>
+
       <div className="flex items-center justify-between mb-4">
         <button onClick={() => setWeekDate(d => addWeeks(d, -1))} className="p-2 rounded-lg hover:bg-gray-100">
           <ChevronLeft size={20} />
@@ -311,12 +326,6 @@ export function Planner() {
           className="flex items-center gap-2 border border-gray-200 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition"
         >
           <Snowflake size={14} /> Vriezer
-        </Link>
-        <Link
-          to={`/boodschappen?van=${weekStart}&tot=${dayISO(weekDate, 'sat')}`}
-          className="flex items-center gap-2 border border-gray-200 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition"
-        >
-          <ShoppingCart size={14} /> Boodschappen
         </Link>
       </div>
 

@@ -4,7 +4,8 @@ import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { localTodayISO } from './Gewicht'
 import { InlineConfirm } from '../components/InlineConfirm'
-import { Trophy, Flame, PartyPopper, Settings2, Trash2, Plus, X, Check, Gift, Bot } from 'lucide-react'
+import { PointEntrySheet } from '../components/PointEntrySheet'
+import { Trophy, Flame, PartyPopper, Settings2, Trash2, Plus, Check, Gift, Bot } from 'lucide-react'
 
 // Same person colors as the Gewicht page; team bonuses in amber.
 const COLORS = { michael: '#16a34a', rachel: '#9333ea', team: '#d97706' }
@@ -14,21 +15,6 @@ function fmtDate(iso, opts = { weekday: 'short', day: 'numeric', month: 'short' 
   return new Date(iso + 'T12:00:00').toLocaleDateString('nl-NL', opts)
 }
 
-function Sheet({ title, onClose, children }) {
-  return (
-    <div className="fixed inset-0 bg-black/40 z-[60] flex items-end">
-      <div className="bg-white w-full max-w-lg mx-auto rounded-t-2xl p-4 max-h-[85vh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-semibold text-gray-900">{title}</h3>
-          <button onClick={onClose} aria-label="Sluiten"><X size={20} className="text-gray-500" /></button>
-        </div>
-        {children}
-      </div>
-    </div>
-  )
-}
-
-const inputCls = 'w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500'
 
 function Dot({ who }) {
   return <span className="w-2.5 h-2.5 rounded-full inline-block shrink-0" style={{ background: COLORS[who] }} />
@@ -61,7 +47,7 @@ function Celebration({ milestones, onDismiss }) {
 export function Punten() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
-  const [entry, setEntry] = useState(null) // add-entry sheet state
+  const [entry, setEntry] = useState(null) // add-entry sheet open?
   const [confirmId, setConfirmId] = useState(null) // timeline row asking "verwijderen?"
   const [celebrate, setCelebrate] = useState([])
   const user = getUser()
@@ -90,31 +76,7 @@ export function Punten() {
   const activeActs = data ? data.instellingen.activiteiten.filter(a => a.actief) : []
 
   function openEntry() {
-    setEntry({ person: user || 'michael', activity_id: activeActs[0]?.id ?? '', date: localTodayISO(), description: '', note: '', error: null })
-  }
-
-  const chosenAct = entry && activeActs.find(a => a.id === Number(entry.activity_id))
-
-  async function submitEntry() {
-    if (!chosenAct) return
-    if (chosenAct.omschrijving_verplicht && !entry.description.trim()) {
-      setEntry(e => ({ ...e, error: 'Vul een korte omschrijving in' }))
-      return
-    }
-    if (!entry.date || entry.date > localTodayISO()) {
-      setEntry(e => ({ ...e, error: 'Kies een datum vandaag of eerder' }))
-      return
-    }
-    try {
-      await api.addPointEntry({
-        person: entry.person, activity_id: chosenAct.id, date: entry.date,
-        note: entry.note.trim() || null, description: entry.description.trim() || null,
-      })
-      setEntry(null)
-      await load()
-    } catch (e) {
-      setEntry(x => ({ ...x, error: e.message }))
-    }
+    setEntry(true)
   }
 
   async function deleteEntry(item) {
@@ -285,47 +247,9 @@ export function Punten() {
       </p>
 
       {entry && (
-        <Sheet title="Punten invoeren" onClose={() => setEntry(null)}>
-          <div className="space-y-3">
-            <div className="flex gap-2">
-              {['michael', 'rachel'].map(k => (
-                <button key={k} onClick={() => setEntry(e => ({ ...e, person: k }))}
-                  className={`flex-1 py-2 rounded-xl text-sm font-medium border transition ${entry.person === k ? 'bg-green-600 text-white border-green-600' : 'border-gray-200 text-gray-700'}`}>
-                  {NAMES[k]}
-                </button>
-              ))}
-            </div>
-            <div>
-              <label htmlFor="pt-activity" className="block text-sm font-medium text-gray-700 mb-1">Activiteit</label>
-              <select id="pt-activity" value={entry.activity_id} className={inputCls}
-                onChange={e => setEntry(x => ({ ...x, activity_id: e.target.value, error: null }))}>
-                {activeActs.map(a => <option key={a.id} value={a.id}>{a.naam} ({a.punten})</option>)}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="pt-date" className="block text-sm font-medium text-gray-700 mb-1">Datum</label>
-              <input id="pt-date" type="date" max={localTodayISO()} value={entry.date} className={inputCls}
-                onChange={e => setEntry(x => ({ ...x, date: e.target.value, error: null }))} />
-            </div>
-            {chosenAct?.omschrijving_verplicht && (
-              <div>
-                <label htmlFor="pt-desc" className="block text-sm font-medium text-gray-700 mb-1">Korte omschrijving (verplicht)</label>
-                <input id="pt-desc" type="text" maxLength={200} value={entry.description} className={inputCls} placeholder="bv. trouwringen besteld"
-                  onChange={e => setEntry(x => ({ ...x, description: e.target.value, error: null }))} />
-              </div>
-            )}
-            <div>
-              <label htmlFor="pt-note" className="block text-sm font-medium text-gray-700 mb-1">Notitie (optioneel)</label>
-              <input id="pt-note" type="text" maxLength={500} value={entry.note} className={inputCls}
-                onChange={e => setEntry(x => ({ ...x, note: e.target.value }))} />
-            </div>
-            {entry.error && <p className="text-sm text-red-600">{entry.error}</p>}
-            <button onClick={submitEntry} disabled={!chosenAct}
-              className="w-full bg-green-600 text-white py-2.5 rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition">
-              Opslaan
-            </button>
-          </div>
-        </Sheet>
+        <PointEntrySheet activities={activeActs} defaultPerson={user}
+          onClose={() => setEntry(null)}
+          onSaved={async () => { setEntry(null); await load() }} />
       )}
     </div>
   )
