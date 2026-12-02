@@ -49,3 +49,14 @@ def make_recipe(client, **overrides):
     resp = client.post("/recipes/", json=body)
     assert resp.status_code == 201, resp.text
     return resp.json()
+
+
+@pytest.fixture()
+def na_het_eten(monkeypatch):
+    """The rating pop-up only asks after the eat moment. Tests about the old
+    pop-up behaviour move the clock one day ahead, so today's moment passed."""
+    from datetime import datetime, timedelta
+    from app.routers import freezer_plan
+    later = datetime.now(freezer_plan.TZ).replace(tzinfo=None, second=0, microsecond=0) + timedelta(days=1)
+    monkeypatch.setattr(freezer_plan, "_now", lambda: later)
+    return later

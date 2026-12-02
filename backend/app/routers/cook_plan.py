@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
+from app import notifications
 from app.database import get_db
 from app.routers import freezer_plan as FP
 
@@ -426,11 +427,13 @@ def prep_reminder_job(conn: Connection) -> Optional[dict]:
     if not open_items:
         return {"verstuurd": False}
     result = FP.send_to_all(conn, {"title": "Klaarzetten voor morgen", "body": _open_prep_text(open_items),
-                                   "url": "/", "tag": f"klaarzetten-{today}"})
+                                   "url": "/", "tag": f"klaarzetten-{today}"}, kind="klaarzetten")
     return {"verstuurd": True, **result}
 
 
 FP.EXTRA_TICK_JOBS.append(prep_reminder_job)
+notifications.register("klaarzetten", "Klaarzetten voor morgen",
+                       "Melding als er voor morgen nog iets klaargezet moet worden", 30, "klaarzetten")
 
 
 # ---------------------------------------------------------------- endpoints

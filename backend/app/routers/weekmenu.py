@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 
 from app.database import get_db
 from app.models import IngredientIn, PlanSlotIn, RecipeIn, StepIn
-from app.routers import planner
+from app.routers import beoordelen, planner
 from app.routers.preferences import list_preferences
 from app.routers.recipes import insert_recipe, normalize_tag, recipe_tags, save_tags
 
@@ -462,6 +462,7 @@ def _import_ratings(conn: Connection, payload: Any, res: dict) -> None:
                    ON CONFLICT(cook_session_id, user) DO UPDATE SET stars=excluded.stars, rated_at=datetime('now')""",
                 (sid, user, s),
             )
+            beoordelen.mark_rated(conn, sid, user)  # status "beoordeeld": no later push or pop-up
         text = f"{name} op {day}: " + ", ".join(f"{u.capitalize()} {_fmt(s)}" for u, s in stars.items())
         (res["bijgewerkt"] if sess else res["aangemaakt"]).append(
             text + (" (bestaande kooksessie)" if sess else " (nieuwe kooksessie)"))
@@ -645,7 +646,8 @@ def _week_export(conn: Connection, ws: str, recipes: dict[int, dict]) -> dict:
             "SELECT user, stars FROM ratings WHERE cook_session_id = ?", (s["id"],))}
         eaten.append({"datum": s["datum"], "recept": s["name"], "recept_id": s["recipe_id"],
                       "michael": stars.get("michael"), "rachel": stars.get("rachel")})
-    return {"week_start": ws, "week_eind": week_end, "dagen": days, "gegeten_en_beoordeeld": eaten}
+    return {"week_start": ws, "week_eind": week_end, "dagen": days, "gegeten_en_beoordeeld": eaten,
+            "kooksessies": beoordelen.export_sessions(conn, ws, week_end)}
 
 
 def build_export(conn: Connection, week: Optional[str]) -> dict:
@@ -655,6 +657,7 @@ def build_export(conn: Connection, week: Optional[str]) -> dict:
     from app.routers.freezer_plan import export_part as export_freezer_plan
     from app.routers.cook_plan import export_part as export_cook_plan
     ws = planner._week_start(week or planner._today().isoformat())
+    beoordelen.sync(conn)
     recipes = {}
     for r in conn.execute("SELECT * FROM recipes ORDER BY name COLLATE NOCASE").fetchall():
         stats = conn.execute(
@@ -676,7 +679,8 @@ def build_export(conn: Connection, week: Optional[str]) -> dict:
     return {
         "gegenereerd_op": datetime.now().astimezone().isoformat(timespec="seconds"),
         "uitleg": "Weken lopen van zondag t/m zaterdag. Beoordelingen: 1 t/m 5 sterren in stappen van 0,5, "
-                  "per persoon gemiddeld over alle keren gegeten. Porties per vak per persoon.",
+                  "per persoon gemiddeld over alle keren gegeten. Porties per vak per persoon. "
+                  + beoordelen.EXPORT_UITLEG,
         "week": _week_export(conn, ws, recipes),
         "vorige_week": _week_export(conn, prev, recipes),
         "voorkeuren": {k: [{"tekst": p["text"], "wie": p["who"], "datum": p["noted_on"]} for p in v]

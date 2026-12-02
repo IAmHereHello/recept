@@ -13,6 +13,7 @@ from app.models import (
     StepAdvanceIn, TimerStartIn, ActiveSessionOut, SessionGroupCreateIn,
     SessionGroupOut, StepTimeConfirmIn, GroupSessionOut, LogMealIn,
 )
+from app.routers import beoordelen
 from app.routers.planner import sync_cooked_meal
 from app.timing import (
     estimate_remaining, is_outlier, recipe_typical_seconds, recompute_step_duration,
@@ -274,7 +275,10 @@ def log_meal(body: LogMealIn, conn: Connection = Depends(get_db)):
          when.isoformat(), when.isoformat()),
     )
     session_id = cur.lastrowid
-    conflict = sync_cooked_meal(conn, body.recipe_id, when.date())
+    conflict = None
+    # Already planned that day (any slot): it was eaten there, no dinner conflict.
+    if not beoordelen.planned_elsewhere(conn, body.recipe_id, when.date(), 0):
+        conflict = sync_cooked_meal(conn, body.recipe_id, when.date())
     conn.commit()
     result = _fetch_session(conn, session_id)
     result["plan_conflict"] = conflict
@@ -493,7 +497,12 @@ def finish_cooking(session_id: int, conn: Connection = Depends(get_db)):
         conn.execute("UPDATE cook_sessions SET finished_at=? WHERE id=?", (_now(), session_id))
     # A finished cook lands on its day's menu (the day it was started), asking
     # first via plan_conflict if that day already holds a different meal.
-    conflict = sync_cooked_meal(conn, session["recipe_id"], _parse_aware(session["cooked_at"]).date())
+    # Not when this recipe is already planned this week or in today's kookplan
+    # (meal prep: cooked now, eaten later in its own slots).
+    cook_day = beoordelen.local_start(session["cooked_at"])[0] or _parse_aware(session["cooked_at"]).date()
+    conflict = None
+    if not beoordelen.planned_elsewhere(conn, session["recipe_id"], cook_day, beoordelen.PLANNER_WINDOW_DAYS):
+        conflict = sync_cooked_meal(conn, session["recipe_id"], _parse_aware(session["cooked_at"]).date())
     conn.commit()
     result = _fetch_session(conn, session_id)
     result["plan_conflict"] = conflict
@@ -502,23 +511,9 @@ def finish_cooking(session_id: int, conn: Connection = Depends(get_db)):
 
 @router.get("/pending/{user}", response_model=list[PendingReviewOut])
 def pending_reviews(user: User, conn: Connection = Depends(get_db)):
-    # A session is pending for `user` once it's finished, they haven't rated it
-    # yet, and either they didn't cook it (the original rule) or it was started
-    # via cooking mode — in which case the cook reviews it later too, deferred
-    # to this same gate rather than rating immediately when it's done.
-    rows = conn.execute(
-        """SELECT cs.id, cs.recipe_id, cs.cooked_at, r.name AS recipe_name, r.is_freezable, r.portions
-           FROM cook_sessions cs
-           JOIN recipes r ON r.id = cs.recipe_id
-           WHERE cs.finished_at IS NOT NULL
-             AND (cs.cooked_by != ? OR cs.cooking_mode = 1)
-             AND NOT EXISTS (
-               SELECT 1 FROM ratings rt WHERE rt.cook_session_id = cs.id AND rt.user = ?
-             )
-           ORDER BY cs.cooked_at ASC""",
-        (user.value, user.value)
-    ).fetchall()
-    return [dict(r) for r in rows]
+    # The pop-up asks after the first time this person EATS the cook session
+    # (see app/routers/beoordelen.py), not right after cooking.
+    return beoordelen.pending_for_popup(conn, user.value)
 
 
 @router.post("/{session_id}/rate", response_model=CookSessionOut)
@@ -530,6 +525,7 @@ def rate_session(session_id: int, body: RatingIn, conn: Connection = Depends(get
            ON CONFLICT(cook_session_id, user) DO UPDATE SET stars=excluded.stars, rated_at=datetime('now')""",
         (session_id, body.user, body.stars)
     )
+    beoordelen.mark_rated(conn, session_id, body.user.value)
     conn.commit()
     return _fetch_session(conn, session_id)
 
@@ -541,6 +537,7 @@ def delete_rating(session_id: int, user: User, conn: Connection = Depends(get_db
         "DELETE FROM ratings WHERE cook_session_id = ? AND user = ?",
         (session_id, user.value)
     )
+    beoordelen.unmark_rated(conn, session_id, user.value)
     conn.commit()
 
 

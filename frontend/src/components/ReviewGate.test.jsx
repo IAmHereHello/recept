@@ -10,6 +10,7 @@ vi.mock('../lib/api', () => ({
     getPendingReviews: vi.fn(),
     rateSession: vi.fn(),
     createFreezerItem: vi.fn(),
+    notEaten: vi.fn(),
   },
 }))
 
@@ -189,5 +190,20 @@ describe('ReviewGate', () => {
       )
     })
     expect(await screen.findByText('Curry')).toBeInTheDocument()
+  })
+
+  it('shows the eat moment and "Niet gegeten" moves on without a rating', async () => {
+    setUser('rachel')
+    api.getPendingReviews.mockResolvedValue([
+      { id: 1, recipe_id: 10, recipe_name: 'Chili', cooked_at: '2026-11-29T16:00:00+00:00', request_id: 7,
+        eetmoment: 'gisteren diner', is_freezable: true, kookplan: true },
+    ])
+    api.notEaten.mockResolvedValue({ status: 'niet_gegeten_doorgeschoven' })
+    render(<ReviewGate />)
+    expect(await screen.findByText('Gegeten: gisteren diner')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Niet gegeten' }))
+    await waitFor(() => expect(api.notEaten).toHaveBeenCalledWith(7))
+    expect(api.rateSession).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByText('Chili')).not.toBeInTheDocument())
   })
 })

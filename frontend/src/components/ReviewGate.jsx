@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { StarRating } from './StarRating'
-import { ChefHat, Loader2, Snowflake } from 'lucide-react'
+import { Utensils, Loader2, Snowflake } from 'lucide-react'
 
+// Pop-up that asks for a rating after the first time this person ate a cook
+// session (the server only returns questions whose eat moment has passed).
+// Not shown on the rating screen itself (/beoordelen), which asks the same.
 export function ReviewGate() {
   const [queue, setQueue] = useState(null) // null = not checked yet
   const [stars, setStars] = useState(0)
@@ -14,10 +17,12 @@ export function ReviewGate() {
   const [freezerSaving, setFreezerSaving] = useState(false)
   const me = getUser()
 
+  const onRatingScreen = typeof window !== 'undefined' && window.location.pathname.startsWith('/beoordelen')
+
   useEffect(() => {
-    if (!me) { setQueue([]); return }
+    if (!me || onRatingScreen) { setQueue([]); return }
     api.getPendingReviews(me).then(setQueue).catch(() => setQueue([]))
-  }, [me])
+  }, [me, onRatingScreen])
 
   if (!queue || queue.length === 0) return null
 
@@ -36,7 +41,8 @@ export function ReviewGate() {
     setSaving(true)
     try {
       await api.rateSession(current.id, { user: me, stars })
-      if (current.is_freezable) {
+      // With a kookplan the freezer portions are already planned there.
+      if (current.is_freezable && !current.kookplan) {
         setFreezerPortions(current.portions != null ? String(current.portions) : '')
         setPhase('freezer')
       } else {
@@ -71,18 +77,31 @@ export function ReviewGate() {
     advanceQueue()
   }
 
+  async function notEaten() {
+    if (saving || !current.request_id) return
+    setSaving(true)
+    try {
+      await api.notEaten(current.request_id)
+      advanceQueue()
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl p-6 w-full max-w-sm">
         {phase === 'rating' ? (
           <>
             <div className="flex items-center gap-2 mb-1 text-green-600">
-              <ChefHat size={20} />
-              <span className="text-xs font-semibold uppercase tracking-wide">Gekookt!</span>
+              <Utensils size={20} />
+              <span className="text-xs font-semibold uppercase tracking-wide">Gegeten</span>
             </div>
             <h2 className="text-lg font-bold text-gray-900 mb-1">{current.recipe_name}</h2>
             <p className="text-sm text-gray-500 mb-4">
-              {new Date(current.cooked_at).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' })}
+              {current.eetmoment
+                ? `Gegeten: ${current.eetmoment}`
+                : new Date(current.cooked_at).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' })}
             </p>
             <p className="text-sm text-gray-600 mb-3">Hoe vond je dit gerecht?</p>
             <div className="mb-6">
@@ -96,6 +115,15 @@ export function ReviewGate() {
               {saving && <Loader2 size={14} className="animate-spin" />}
               Opslaan {queue.length > 1 ? `(nog ${queue.length - 1})` : ''}
             </button>
+            {current.request_id && (
+              <button
+                onClick={notEaten}
+                disabled={saving}
+                className="w-full mt-2 py-2.5 border border-gray-200 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 transition disabled:opacity-50"
+              >
+                Niet gegeten
+              </button>
+            )}
           </>
         ) : (
           <>

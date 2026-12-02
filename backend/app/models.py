@@ -199,6 +199,11 @@ class PendingReviewOut(BaseModel):
     cooked_at: str
     is_freezable: bool
     portions: Optional[int] = None
+    request_id: Optional[int] = None
+    eet_datum: Optional[str] = None
+    eet_vak: Optional[str] = None
+    eetmoment: Optional[str] = None
+    kookplan: bool = False
 
 
 class RatingIn(BaseModel):

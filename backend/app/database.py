@@ -573,6 +573,55 @@ def _migrate_cook_plan(conn):
     conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('kookplan_klaarzetten_tijd', '21:00')")
 
 
+def _migrate_rating_requests(conn):
+    """Beoordelen na het eten: one row per cook session per person that says
+    when that person eats it for the first time (eat_date + eat_slot), when
+    to ask (due_at, Amsterdam 'YYYY-MM-DD HH:MM') and the status of the
+    question. Ratings themselves stay in the ratings table, untouched.
+
+    Also one column (with a default) on push_subscriptions (muted_kinds: the
+    notification kinds switched off on that phone) and the default times.
+    beoordelen_oude_sessies_tot: the highest cook session id at migration;
+    sessions up to there are 'old' and never get a push for a moment that
+    already passed.
+    """
+    if _table_exists(conn, "rating_requests"):
+        return
+    conn.execute("""
+        CREATE TABLE rating_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            cook_session_id INTEGER NOT NULL REFERENCES cook_sessions(id) ON DELETE CASCADE,
+            person TEXT NOT NULL CHECK(person IN ('michael','rachel')),
+            status TEXT NOT NULL CHECK(status IN ('open','beoordeeld','niet_gegeten_doorgeschoven',
+                                                  'vervallen','niet_van_toepassing')),
+            eat_date TEXT,
+            eat_slot TEXT CHECK(eat_slot IS NULL OR eat_slot IN ('ontbijt','lunch','diner','snack')),
+            due_at TEXT,
+            source TEXT,
+            reason TEXT,
+            legacy INTEGER NOT NULL DEFAULT 0,
+            no_push INTEGER NOT NULL DEFAULT 0,
+            popup INTEGER NOT NULL DEFAULT 1,
+            pushed_at TEXT,
+            push_count INTEGER NOT NULL DEFAULT 0,
+            skipped_count INTEGER NOT NULL DEFAULT 0,
+            answered_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE(cook_session_id, person)
+        )""")
+    conn.execute("CREATE INDEX idx_rating_requests_due ON rating_requests(status, due_at)")
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(push_subscriptions)").fetchall()]
+    if "muted_kinds" not in cols:
+        conn.execute("ALTER TABLE push_subscriptions ADD COLUMN muted_kinds TEXT NOT NULL DEFAULT ''")
+    max_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM cook_sessions").fetchone()[0]
+    conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('beoordelen_oude_sessies_tot', ?)",
+                 (str(max_id),))
+    for key, value in (("beoordelen_ontbijt_tijd", "10:00"), ("beoordelen_lunch_tijd", "14:00"),
+                       ("beoordelen_diner_tijd", "20:30"), ("beoordelen_snack_tijd", "16:00")):
+        conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)", (key, value))
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -594,6 +643,8 @@ def init_db():
         reasons.append("voor-vriezerplan")
     if not _table_exists(conn, "cook_plan_items"):
         reasons.append("voor-kookplan")
+    if not _table_exists(conn, "rating_requests"):
+        reasons.append("voor-beoordelen-na-eten")
     if reasons:
         backup_db(conn, "-".join(reasons))
 
@@ -938,6 +989,15 @@ def init_db():
     conn.execute("BEGIN")
     try:
         _migrate_cook_plan(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+    # Beoordelen na het eten. New table + one column with a default, all-or-nothing.
+    conn.execute("BEGIN")
+    try:
+        _migrate_rating_requests(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

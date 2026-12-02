@@ -42,7 +42,7 @@ def test_rating_same_user_twice_upserts_not_duplicates(client):
     assert ratings[0]["stars"] == 5
 
 
-def test_pending_reviews_shows_up_for_other_user_only(client):
+def test_pending_reviews_shows_up_for_other_user_only(client, na_het_eten):
     recipe = make_recipe(client)
     session = client.post("/sessions/", json={"recipe_id": recipe["id"], "cooked_by": "michael"}).json()
 
@@ -55,7 +55,7 @@ def test_pending_reviews_shows_up_for_other_user_only(client):
     assert pending_michael == []
 
 
-def test_pending_reviews_carry_recipe_freezer_fields(client):
+def test_pending_reviews_carry_recipe_freezer_fields(client, na_het_eten):
     recipe = make_recipe(client, name="Chili", portions=4, is_freezable=True)
     client.post("/sessions/", json={"recipe_id": recipe["id"], "cooked_by": "michael"})
 

@@ -28,6 +28,7 @@ import { WorkoutStart } from './pages/WorkoutStart'
 import { WorkoutLog } from './pages/WorkoutLog'
 import { FitnessGeschiedenis, FitnessOefening } from './pages/FitnessGeschiedenis'
 import { Oefenvoorkeuren } from './pages/Oefenvoorkeuren'
+import { Beoordelen } from './pages/Beoordelen'
 
 export default function App() {
   return (
@@ -60,6 +61,7 @@ export default function App() {
         <Route path="/fitness/oefening" element={<FitnessOefening />} />
         <Route path="/fitness/oefenvoorkeuren" element={<Oefenvoorkeuren />} />
         <Route path="/meer" element={<Meer />} />
+        <Route path="/beoordelen" element={<Beoordelen />} />
       </Routes>
       <Nav />
       <ReviewGate />
