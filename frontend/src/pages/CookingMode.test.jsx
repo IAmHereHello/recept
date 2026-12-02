@@ -541,4 +541,24 @@ describe('CookingMode', () => {
 
     vi.unstubAllGlobals()
   })
+
+  it('shows ingredient quantities in the step, scaled to the planned portions', async () => {
+    stubWakeLock()
+    api.getRecipe.mockResolvedValue({
+      ...RECIPE,
+      portions: 4,
+      ingredients: [{ name: 'rode ui', amount: '2', unit: 'stuks' }, { name: 'boter', amount: '50', unit: 'g' }],
+      steps: [{ id: 1, description: 'Fruit de uien in @[boter|20 g].' }],
+    })
+    render(
+      <MemoryRouter initialEntries={['/recipes/1/cook?session=5&porties=10']}>
+        <Routes>
+          <Route path="/recipes/:id/cook" element={<CookingMode />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    await screen.findByText('Stap 1 van 1')
+    const parts = screen.getAllByTestId('step-ingredient').map(el => el.textContent)
+    expect(parts).toEqual(['boter (50 g)'])
+  })
 })

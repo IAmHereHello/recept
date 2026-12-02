@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom'
+import { plainStepText } from '../lib/stepIngredients'
 
 const DIFF_LABELS = { easy: 'Makkelijk', medium: 'Gemiddeld', hard: 'Moeilijk' }
 
@@ -58,7 +59,7 @@ export function RecipePrintSheet({ recipe, timeEst }) {
                   <li key={i}>
                     <span className="ps-num">{i + 1}</span>
                     <p>
-                      {step.description}
+                      {plainStepText(step.description)}
                       {step.wait_time_minutes && <em className="ps-wait"> ({step.wait_time_minutes} min wachten)</em>}
                     </p>
                   </li>
@@ -71,7 +72,7 @@ export function RecipePrintSheet({ recipe, timeEst }) {
             <section className="ps-meanwhile">
               <h2 className="ps-heading">Ondertussen</h2>
               <ul>
-                {meanwhileSteps.map((step, i) => <li key={i}>{step.description}</li>)}
+                {meanwhileSteps.map((step, i) => <li key={i}>{plainStepText(step.description)}</li>)}
               </ul>
             </section>
           )}

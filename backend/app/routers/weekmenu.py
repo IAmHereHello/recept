@@ -5,6 +5,7 @@ the Overzicht page / the /export JSON).
 Every import is validated completely first. If anything is wrong, nothing is
 written and the response lists every problem, so a retry starts clean.
 """
+import re
 from datetime import date, datetime, timedelta
 from sqlite3 import Connection
 from typing import Any, Optional
@@ -27,6 +28,9 @@ RECIPE_KEYS = {
     "actieve_tijd_min", "tags", "bron_url", "vegetarisch", "veganistisch", "invriesbaar",
     "bijgerecht", "bakken", "advent", "ingredienten", "ingrediënten", "stappen", "aanvullen_als_bestaat",
 }
+
+
+STEP_TAG_RE = re.compile(r"@\[([^\]|\n]+)(?:\|[^\]\n]*)?\]")
 
 
 def _norm_title(t: str) -> str:
@@ -112,6 +116,18 @@ def _parse_recipe(raw: Any, label: str, errors: list, warnings: list) -> Optiona
             continue
         wait = _num(st.get("wachttijd_min"), f"{label}: stap {i + 1} wachttijd_min", errors, integer=True, maximum=24 * 60)
         steps.append(StepIn(sort_order=i + 1, description=str(st["tekst"]).strip(), wait_time_minutes=wait))
+
+    # Ingredient tags in step text ("@[rode ui]" or "@[suiker|100 g]") should
+    # name an ingredient of this recipe, else the cooking screen shows no amount.
+    known = {" ".join(i.name.lower().split()) for i in ingredients}
+    missing = []
+    for st in steps:
+        for m in STEP_TAG_RE.finditer(st.description):
+            name = " ".join(m.group(1).split())
+            if name.lower() not in known and name not in missing:
+                missing.append(name)
+    if missing:
+        warnings.append(f"{label}: tag in stappen staat niet bij de ingrediënten: {', '.join(missing)}")
 
     tags = raw.get("tags", [])
     if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):

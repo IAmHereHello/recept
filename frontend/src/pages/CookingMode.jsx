@@ -4,6 +4,8 @@ import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { PhotoUploader } from '../components/PhotoUploader'
 import { PlanConflictDialog } from '../components/PlanConflictDialog'
+import { StepText } from '../components/StepText'
+import { plainStepText } from '../lib/stepIngredients'
 import { ChevronLeft, ChevronRight, Timer, X, Check } from 'lucide-react'
 
 const TIMER_REGEX = /(\d+)\s*(minuten|minuut|min)\b/i
@@ -444,7 +446,9 @@ export function CookingMode() {
   }
 
   const step = mainSteps[stepIndex]
-  const timerMinutes = step.wait_time_minutes ?? parseTimerMinutes(step.description)
+  const wantedPortions = Number(searchParams.get('porties'))
+  const portionFactor = wantedPortions > 0 && recipe.portions ? wantedPortions / recipe.portions : 1
+  const timerMinutes = step.wait_time_minutes ?? parseTimerMinutes(plainStepText(step.description))
   const meanwhileStep = meanwhileSteps[meanwhileIndex]
 
   return (
@@ -488,7 +492,7 @@ export function CookingMode() {
       )}
 
       <div className="flex-1 flex items-center justify-center text-center px-2">
-        <p className="text-xl text-gray-800">{step.description}</p>
+        <p className="text-xl text-gray-800"><StepText text={step.description} ingredients={recipe.ingredients} factor={portionFactor} /></p>
       </div>
 
       {timerMinutes && !timerEndAt && (
@@ -518,7 +522,7 @@ export function CookingMode() {
       {timerEndAt && meanwhileStep && (
         <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 mb-4">
           <div className="text-xs font-medium text-sky-700 mb-1">Ondertussen</div>
-          <p className="text-sm text-sky-900 mb-2">{meanwhileStep.description}</p>
+          <p className="text-sm text-sky-900 mb-2"><StepText text={meanwhileStep.description} ingredients={recipe.ingredients} factor={portionFactor} /></p>
           <div className="flex gap-3">
             <button
               type="button"
