@@ -250,7 +250,7 @@ export function Planner() {
     (!vegOnly || r.is_vegetarian) &&
     (picker?.mode === 'side'
       ? r.is_side_dish
-      : !r.is_side_dish && (picker?.slot !== 'diner' && picker?.mode !== 'log' ? true : !r.is_baking))
+      : !r.is_side_dish && (picker?.slot !== 'diner' && picker?.mode !== 'log' ? true : !r.is_baking && !r.is_advent))
   ).sort((a, b) => {
     const slot = picker?.mode === 'log' ? 'diner' : picker?.slot
     return Number((b.tags || []).includes(slot)) - Number((a.tags || []).includes(slot))

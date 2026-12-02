@@ -25,7 +25,7 @@ export function Settings() {
   }, [])
 
   function refreshUnscored() {
-    api.getRecipes().then(rs => setUnscored(rs.filter(r => r.health_score == null).length)).catch(() => {})
+    api.getRecipes().then(rs => setUnscored(rs.filter(r => r.health_score == null && !r.is_advent).length)).catch(() => {})
   }
 
   async function runBulkHealthReview() {

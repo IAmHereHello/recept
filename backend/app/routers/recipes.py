@@ -126,6 +126,10 @@ def _fetch_recipe(conn: Connection, recipe_id: int) -> dict:
     # A real photo of this cook's own dish wins; the imported cover image
     # (image_path) is the fallback until such a photo exists.
     r["cover_photo"] = photo["file_path"] if photo else r.get("image_path")
+    if r.get("is_advent"):
+        # Advent recipes are treats by design: no score, no Nutri-Score.
+        for k in ("health_score", "health_rationale", "health_tip", "health_scored_at"):
+            r[k] = None
     r["health_grade"] = health_grade(r.get("health_score"))
     r["typical_cook_seconds"] = recipe_typical_seconds(conn, recipe_id)
     r["tags"] = recipe_tags(conn, recipe_id)
@@ -140,6 +144,7 @@ def list_recipes(
     difficulty: str | None = None,
     side_dish: bool | None = None,
     baking: bool | None = None,
+    advent: bool | None = None,
     freezable: bool | None = None,
     tag: str | None = None,
     conn: Connection = Depends(get_db),
@@ -167,6 +172,9 @@ def list_recipes(
     if baking is not None:
         query += " AND is_baking = ?"
         params.append(1 if baking else 0)
+    if advent is not None:
+        query += " AND is_advent = ?"
+        params.append(1 if advent else 0)
     if freezable is not None:
         query += " AND is_freezable = ?"
         params.append(1 if freezable else 0)
@@ -178,8 +186,8 @@ def list_recipes(
 def insert_recipe(conn: Connection, body: RecipeIn) -> int:
     """Insert a recipe with its ingredients, steps and tags (no commit)."""
     cur = conn.execute(
-        "INSERT INTO recipes (name, description, cook_time, prep_time, difficulty, cuisine_type, is_vegetarian, is_vegan, is_side_dish, is_baking, portions, is_freezable, freezer_months, image_path, kcal_per_portion, protein_per_portion, source_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (body.name, body.description, body.cook_time, body.prep_time, body.difficulty, body.cuisine_type, int(body.is_vegetarian), int(body.is_vegan), int(body.is_side_dish), int(body.is_baking), body.portions, int(body.is_freezable), body.freezer_months, body.image_path, body.kcal_per_portion, body.protein_per_portion, body.source_url)
+        "INSERT INTO recipes (name, description, cook_time, prep_time, difficulty, cuisine_type, is_vegetarian, is_vegan, is_side_dish, is_baking, is_advent, portions, is_freezable, freezer_months, image_path, kcal_per_portion, protein_per_portion, source_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (body.name, body.description, body.cook_time, body.prep_time, body.difficulty, body.cuisine_type, int(body.is_vegetarian), int(body.is_vegan), int(body.is_side_dish), int(body.is_baking), int(body.is_advent), body.portions, int(body.is_freezable), body.freezer_months, body.image_path, body.kcal_per_portion, body.protein_per_portion, body.source_url)
     )
     recipe_id = cur.lastrowid
     for ing in body.ingredients:
@@ -233,8 +241,8 @@ def get_recipe(recipe_id: int, conn: Connection = Depends(get_db)):
 def update_recipe(recipe_id: int, body: RecipeIn, conn: Connection = Depends(get_db)):
     existing = _fetch_recipe(conn, recipe_id)
     conn.execute(
-        "UPDATE recipes SET name=?, description=?, cook_time=?, prep_time=?, difficulty=?, cuisine_type=?, is_vegetarian=?, is_vegan=?, is_side_dish=?, is_baking=?, portions=?, is_freezable=?, freezer_months=?, image_path=?, kcal_per_portion=?, protein_per_portion=?, source_url=? WHERE id=?",
-        (body.name, body.description, body.cook_time, body.prep_time, body.difficulty, body.cuisine_type, int(body.is_vegetarian), int(body.is_vegan), int(body.is_side_dish), int(body.is_baking), body.portions, int(body.is_freezable), body.freezer_months, body.image_path, body.kcal_per_portion, body.protein_per_portion, body.source_url, recipe_id)
+        "UPDATE recipes SET name=?, description=?, cook_time=?, prep_time=?, difficulty=?, cuisine_type=?, is_vegetarian=?, is_vegan=?, is_side_dish=?, is_baking=?, is_advent=?, portions=?, is_freezable=?, freezer_months=?, image_path=?, kcal_per_portion=?, protein_per_portion=?, source_url=? WHERE id=?",
+        (body.name, body.description, body.cook_time, body.prep_time, body.difficulty, body.cuisine_type, int(body.is_vegetarian), int(body.is_vegan), int(body.is_side_dish), int(body.is_baking), int(body.is_advent), body.portions, int(body.is_freezable), body.freezer_months, body.image_path, body.kcal_per_portion, body.protein_per_portion, body.source_url, recipe_id)
     )
     save_tags(conn, recipe_id, body.tags)
     # A replaced or removed cover image leaves its file orphaned on disk —
@@ -282,7 +290,7 @@ def delete_recipe(recipe_id: int, conn: Connection = Depends(get_db)):
 async def health_review_bulk(conn: Connection = Depends(get_db)):
     """Score every recipe that has no healthiness score yet, 5 at a time."""
     ids = [row["id"] for row in conn.execute(
-        "SELECT id FROM recipes WHERE health_score IS NULL ORDER BY id"
+        "SELECT id FROM recipes WHERE health_score IS NULL AND is_advent = 0 ORDER BY id"
     ).fetchall()]
     scored = failed = 0
     for start in range(0, len(ids), 5):
@@ -306,6 +314,8 @@ async def health_review_bulk(conn: Connection = Depends(get_db)):
 async def health_review(recipe_id: int, conn: Connection = Depends(get_db)):
     """(Re)score one recipe's healthiness via Haiku."""
     recipe = _fetch_recipe(conn, recipe_id)
+    if recipe.get("is_advent"):
+        raise HTTPException(400, "Advent-recepten krijgen geen Nutri-Score.")
     _save_health(conn, recipe_id, await _score_health(recipe))
     conn.commit()
     return _fetch_recipe(conn, recipe_id)

@@ -54,6 +54,8 @@ class RecipeIn(BaseModel):
     is_vegan: bool = False
     is_side_dish: bool = False
     is_baking: bool = False
+    # Advent recipes have no healthiness score / Nutri-Score at all.
+    is_advent: bool = False
     portions: Optional[int] = None
     is_freezable: bool = True
     freezer_months: Optional[int] = None

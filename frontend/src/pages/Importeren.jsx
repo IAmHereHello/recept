@@ -8,7 +8,7 @@ import { CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
 const KINDS = {
   recept: {
     label: 'Recept',
-    help: 'Eén recept-object, een lijst recepten, of {"recepten": [...]}. Bestaat de titel al, dan wordt het bestaande recept gebruikt.',
+    help: 'Eén recept-object, een lijst recepten, of {"recepten": [...]}. Bestaat de titel al, dan wordt het bestaande recept gebruikt. Vlaggen: vegetarisch, veganistisch, bijgerecht, bakken, advent, invriesbaar (true/false).',
     example: {
       titel: 'Kip teriyaki met rijst',
       beschrijving: 'Snelle doordeweekse schotel.',

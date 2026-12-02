@@ -293,7 +293,7 @@ export function RecipeDetail() {
           </div>
         )}
 
-        <div className="mb-4">
+        {!recipe.is_advent && <div className="mb-4">
           <button
             onClick={() => setShowHealth(v => !v)}
             className="flex items-center gap-2 text-sm text-gray-700"
@@ -336,7 +336,7 @@ export function RecipeDetail() {
               </div>
             </div>
           )}
-        </div>
+        </div>}
 
         {recipe.description && (
           <p className="text-gray-600 text-sm mb-6">{recipe.description}</p>
