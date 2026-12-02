@@ -100,7 +100,7 @@ def _score_recipes(conn: Connection, week_start: str) -> list[dict]:
         FROM recipes r
         LEFT JOIN cook_sessions cs ON cs.recipe_id = r.id
         LEFT JOIN ratings rt ON rt.cook_session_id = cs.id
-        WHERE r.is_side_dish = 0 AND r.is_baking = 0
+        WHERE r.is_side_dish = 0 AND r.is_baking = 0 AND r.is_advent = 0
         GROUP BY r.id
     """).fetchall()
 
@@ -174,7 +174,7 @@ def _freezer_candidates(conn: Connection, week_start: str) -> list[dict]:
                   r.name, r.is_vegetarian
            FROM freezer_items fi
            JOIN recipes r ON r.id = fi.recipe_id
-           WHERE fi.expires_at <= ? AND r.is_side_dish = 0 AND r.is_baking = 0
+           WHERE fi.expires_at <= ? AND r.is_side_dish = 0 AND r.is_baking = 0 AND r.is_advent = 0
            ORDER BY fi.expires_at ASC""",
         (horizon,)
     ).fetchall()
@@ -348,12 +348,12 @@ def check_slot_recipe(conn: Connection, slot: str, recipe_id: Optional[int]) -> 
     if recipe_id is None:
         return None
     recipe = conn.execute(
-        "SELECT is_side_dish, is_baking FROM recipes WHERE id = ?", (recipe_id,)
+        "SELECT is_side_dish, is_baking, is_advent FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
     if not recipe:
         return "Recept niet gevonden"
-    if slot == "diner" and (recipe["is_side_dish"] or recipe["is_baking"]):
-        return "This recipe is a side dish or baking recipe and cannot be used as a main dish"
+    if slot == "diner" and (recipe["is_side_dish"] or recipe["is_baking"] or recipe["is_advent"]):
+        return "This recipe is a side dish, baking or Advent recipe and cannot be used as a main dish"
     return None
 
 

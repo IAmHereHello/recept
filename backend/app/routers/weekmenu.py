@@ -25,7 +25,7 @@ USERS = ["michael", "rachel"]
 RECIPE_KEYS = {
     "titel", "beschrijving", "porties", "kcal_per_portie", "eiwit_per_portie", "tijd_min",
     "actieve_tijd_min", "tags", "bron_url", "vegetarisch", "veganistisch", "invriesbaar",
-    "bijgerecht", "bakken", "ingredienten", "ingrediënten", "stappen", "aanvullen_als_bestaat",
+    "bijgerecht", "bakken", "advent", "ingredienten", "ingrediënten", "stappen", "aanvullen_als_bestaat",
 }
 
 
@@ -141,7 +141,7 @@ def _parse_recipe(raw: Any, label: str, errors: list, warnings: list) -> Optiona
         kcal_per_portion=kcal, protein_per_portion=protein,
         source_url=(url or "").strip() or None, tags=tags,
         is_vegetarian=flag("vegetarisch") or flag("veganistisch"), is_vegan=flag("veganistisch"),
-        is_side_dish=flag("bijgerecht"), is_baking=flag("bakken"),
+        is_side_dish=flag("bijgerecht"), is_baking=flag("bakken"), is_advent=flag("advent"),
         is_freezable=flag("invriesbaar", True),
         ingredients=ingredients, steps=steps,
     )
@@ -668,7 +668,7 @@ def build_export(conn: Connection, week: Optional[str]) -> dict:
             "porties": r["portions"], "kcal_per_portie": r["kcal_per_portion"],
             "eiwit_per_portie": r["protein_per_portion"], "tijd_min": r["cook_time"],
             "actieve_tijd_min": r["prep_time"], "vegetarisch": bool(r["is_vegetarian"]),
-            "bijgerecht": bool(r["is_side_dish"]), "bakken": bool(r["is_baking"]),
+            "bijgerecht": bool(r["is_side_dish"]), "bakken": bool(r["is_baking"]), "advent": bool(r["is_advent"]),
             "bron_url": r["source_url"], "beoordeling": _rating_summary(conn, r["id"]),
             "aantal_keer_gegeten": stats["n"], "laatst_gegeten": stats["last"],
         }

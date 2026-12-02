@@ -27,7 +27,7 @@ describe('RecipeList baking filter', () => {
     renderList()
     await screen.findByText('Recepten')
 
-    expect(api.getRecipes).toHaveBeenCalledWith({ vegetarian: null, baking: null, difficulty: undefined })
+    expect(api.getRecipes).toHaveBeenCalledWith({ vegetarian: null, baking: null, advent: null, difficulty: undefined })
   })
 
   it('toggles the baking filter on and off', async () => {
@@ -36,9 +36,9 @@ describe('RecipeList baking filter', () => {
     await screen.findByText('Recepten')
 
     await user.click(screen.getByText('🍞 Bakken'))
-    expect(api.getRecipes).toHaveBeenLastCalledWith({ vegetarian: null, baking: true, difficulty: undefined })
+    expect(api.getRecipes).toHaveBeenLastCalledWith({ vegetarian: null, baking: true, advent: null, difficulty: undefined })
 
     await user.click(screen.getByText('🍞 Bakken'))
-    expect(api.getRecipes).toHaveBeenLastCalledWith({ vegetarian: null, baking: null, difficulty: undefined })
+    expect(api.getRecipes).toHaveBeenLastCalledWith({ vegetarian: null, baking: null, advent: null, difficulty: undefined })
   })
 })

@@ -723,6 +723,9 @@ def init_db():
         conn.execute("ALTER TABLE recipes ADD COLUMN is_side_dish INTEGER NOT NULL DEFAULT 0")
     if "is_baking" not in cols:
         conn.execute("ALTER TABLE recipes ADD COLUMN is_baking INTEGER NOT NULL DEFAULT 0")
+    # Advent category (December baking/treats): never gets a Nutri-Score.
+    if "is_advent" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN is_advent INTEGER NOT NULL DEFAULT 0")
 
     # Migration: photo uploader attribution, added after the initial photos table.
     # Existing photos get NULL (unknown uploader) since there's no way to backfill this.

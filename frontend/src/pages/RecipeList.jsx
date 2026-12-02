@@ -14,15 +14,16 @@ export function RecipeList() {
   const [search, setSearch] = useState('')
   const [vegetarian, setVegetarian] = useState(null)
   const [baking, setBaking] = useState(null)
+  const [advent, setAdvent] = useState(null)
   const [difficulty, setDifficulty] = useState('')
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     setLoading(true)
-    api.getRecipes({ vegetarian, baking, difficulty: difficulty || undefined })
+    api.getRecipes({ vegetarian, baking, advent, difficulty: difficulty || undefined })
       .then(setRecipes)
       .finally(() => setLoading(false))
-  }, [vegetarian, baking, difficulty])
+  }, [vegetarian, baking, advent, difficulty])
 
   const filtered = recipes.filter(r =>
     r.name.toLowerCase().includes(search.toLowerCase())
@@ -30,7 +31,7 @@ export function RecipeList() {
 
   // Highlights only on the plain, unfiltered list (they'd be confusing next
   // to search results).
-  const showHighlights = !loading && !search && vegetarian === null && baking === null && !difficulty
+  const showHighlights = !loading && !search && vegetarian === null && baking === null && advent === null && !difficulty
   const recent = recipes.filter(r => r.last_cooked)
     .sort((a, b) => b.last_cooked.localeCompare(a.last_cooked)).slice(0, 8)
   const topRated = recipes.filter(r => r.avg_rating)
@@ -72,6 +73,13 @@ export function RecipeList() {
             ${baking ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200'}`}
         >
           🍞 Bakken
+        </button>
+        <button
+          onClick={() => setAdvent(advent === null ? true : null)}
+          className={`px-3 py-1.5 rounded-full text-sm font-medium border transition
+            ${advent ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200'}`}
+        >
+          🕯️ Advent
         </button>
         {DIFFICULTIES.filter(Boolean).map(d => (
           <button

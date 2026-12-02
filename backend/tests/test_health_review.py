@@ -98,3 +98,35 @@ def test_bulk_counts_failures_without_aborting(client):
 
     resp = client.post("/recipes/health-review/bulk")
     assert resp.json() == {"scored": 0, "failed": 2, "total": 2}
+
+
+def test_advent_recipe_gets_no_nutri_score(client):
+    r = make_recipe(client, name="Spekulatius", is_advent=True)
+    assert r["is_advent"] is True
+    resp = client.post(f"/recipes/{r['id']}/health-review")
+    assert resp.status_code == 400
+    assert FakeAnthropicClient.calls == 0
+    assert client.get(f"/recipes/{r['id']}").json()["health_grade"] is None
+
+
+def test_bulk_skips_advent_recipes(client):
+    make_recipe(client, name="Vanillekipferl", is_advent=True)
+    make_recipe(client, name="B")
+    assert client.post("/recipes/health-review/bulk").json() == {"scored": 1, "failed": 0, "total": 1}
+
+
+def test_marking_scored_recipe_as_advent_hides_score(client):
+    r = make_recipe(client, name="Koekjes")
+    client.post(f"/recipes/{r['id']}/health-review")
+    body = {k: v for k, v in client.get(f"/recipes/{r['id']}").json().items()}
+    body["is_advent"] = True
+    updated = client.put(f"/recipes/{r['id']}", json=body).json()
+    assert updated["health_grade"] is None and updated["health_score"] is None
+
+
+def test_advent_filter_and_import_flag(client):
+    make_recipe(client, name="Gewoon")
+    res = client.post("/import/json/recept", json={"titel": "Zimtsterne", "advent": True, "bakken": True}).json()
+    assert res["ok"], res
+    names = [r["name"] for r in client.get("/recipes/?advent=true").json()]
+    assert names == ["Zimtsterne"]

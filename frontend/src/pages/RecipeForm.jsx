@@ -8,7 +8,7 @@ import { RecipeImagePicker } from '../components/RecipeImagePicker'
 const EMPTY = {
   name: '', description: '', cook_time: '', prep_time: '', difficulty: '',
   cuisine_type: '', is_vegetarian: false, is_vegan: false,
-  is_side_dish: false, is_baking: false,
+  is_side_dish: false, is_baking: false, is_advent: false,
   portions: '', is_freezable: true, freezer_months: '',
   image_path: null,
   kcal_per_portion: '', protein_per_portion: '', source_url: '', tags: [],
@@ -156,7 +156,7 @@ export function RecipeForm() {
       }
       if (isEdit) {
         await api.updateRecipe(id, payload)
-        if (rescoreHealth) {
+        if (rescoreHealth && !payload.is_advent) {
           setScoringHealth(true)
           await api.healthReview(id).catch(() => {})
         }
@@ -165,8 +165,11 @@ export function RecipeForm() {
         const created = await api.createRecipe(payload)
         // New recipes get a healthiness score automatically; a failure here
         // just means the detail page shows "nog niet beoordeeld" + a button.
-        setScoringHealth(true)
-        await api.healthReview(created.id).catch(() => {})
+        // Advent recipes never get a Nutri-Score.
+        if (!created.is_advent) {
+          setScoringHealth(true)
+          await api.healthReview(created.id).catch(() => {})
+        }
         navigate(`/recipes/${created.id}`)
       }
     } catch (e) {
@@ -337,6 +340,11 @@ export function RecipeForm() {
             <input type="checkbox" checked={form.is_baking} onChange={e => set('is_baking', e.target.checked)}
               className="w-4 h-4 rounded accent-green-600" />
             <span>Bakken</span>
+          </label>
+          <label className="flex items-center gap-2 text-sm cursor-pointer">
+            <input type="checkbox" checked={form.is_advent} onChange={e => set('is_advent', e.target.checked)}
+              className="w-4 h-4 rounded accent-green-600" />
+            <span>Advent</span>
           </label>
           <label className="flex items-center gap-2 text-sm cursor-pointer">
             <input type="checkbox" checked={form.is_freezable} onChange={e => set('is_freezable', e.target.checked)}
