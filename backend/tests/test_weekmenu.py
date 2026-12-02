@@ -338,3 +338,14 @@ def test_export_has_ratings_per_person_and_last_week(client):
     assert rec["beoordeling"]["michael"] == 4 and rec["beoordeling"]["rachel"] == 3
     assert rec["tags"] == ["diner"] and rec["kcal_per_portie"] == 500
     assert len(data["voorkeuren"]["niet_eten"]) == 5
+
+
+def test_import_keeps_step_tags_and_warns_on_unknown(client):
+    raw = {**RECIPE, "titel": "Tags", "ingredienten": [{"naam": "Rode ui", "hoeveelheid": 1, "eenheid": "stuks"}],
+           "stappen": ["Fruit de @[rode ui] en @[suiker|10 g]."]}
+    res = client.post("/import/json/recept", json=raw).json()
+    assert res["ok"] is True, res
+    r = client.get(f"/recipes/{res['items'][0]['id']}").json()
+    assert r["steps"][0]["description"] == "Fruit de @[rode ui] en @[suiker|10 g]."
+    warnings = " ".join(res.get("waarschuwingen", []))
+    assert "suiker" in warnings and "rode ui" not in warnings

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { IngredientTagTextarea } from './IngredientTagTextarea'
 import { GripVertical, X, ArrowRightLeft, ChevronUp, ChevronDown, Plus } from 'lucide-react'
 
 let keyCounter = 0
@@ -44,7 +45,7 @@ export function stepsToApi(steps) {
 
 const TRACK_LABELS = { main: 'Hoofdstappen', meanwhile: 'Ondertussen' }
 
-export function StepEditor({ steps, onChange }) {
+export function StepEditor({ steps, onChange, recipeNames, catalogNames, onNewIngredient }) {
   const [dragKey, setDragKey] = useState(null)
   const [dropTarget, setDropTarget] = useState(null) // { key, position: 'before'|'after' } | { track, position: 'end' }
   const [pasteOpen, setPasteOpen] = useState(false)
@@ -174,9 +175,12 @@ export function StepEditor({ steps, onChange }) {
                 <GripVertical size={16} />
               </button>
               <div className="flex-1 min-w-0 space-y-1.5">
-                <textarea
+                <IngredientTagTextarea
                   value={step.description}
-                  onChange={e => update(step._key, { description: e.target.value })}
+                  onChange={description => update(step._key, { description })}
+                  recipeNames={recipeNames}
+                  catalogNames={catalogNames}
+                  onNewIngredient={onNewIngredient}
                   rows={2}
                   placeholder="Beschrijf deze stap..."
                   className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 resize-none"
@@ -266,6 +270,10 @@ export function StepEditor({ steps, onChange }) {
             </button>
           </div>
         )}
+        <p className="text-xs text-gray-400 mb-2">
+          Typ @ om een ingrediënt in een stap te zetten; in de kooksessie staat de hoeveelheid erbij.
+          Eigen hoeveelheid voor deze stap: <code>@[suiker|100 g]</code>.
+        </p>
         {renderTrack('main')}
       </div>
 

@@ -7,6 +7,7 @@ import { Badge } from '../components/Badge'
 import { HealthBadge, HealthScale } from '../components/HealthBadge'
 import { PlanConflictDialog } from '../components/PlanConflictDialog'
 import { RecipePrintSheet } from '../components/RecipePrintSheet'
+import { StepText } from '../components/StepText'
 import { recipeTimeEstimate } from '../lib/recipeTime'
 import {
   Clock, ChefHat, Pencil, Trash2, Play, X, Users, Search, ChevronDown, Leaf, Loader2, CalendarPlus, Printer
@@ -367,7 +368,7 @@ export function RecipeDetail() {
                     {i + 1}
                   </span>
                   <div className="text-sm text-gray-700">
-                    {step.description}
+                    <StepText text={step.description} ingredients={recipe.ingredients} />
                     {step.wait_time_minutes && (
                       <span className="ml-2 text-xs text-amber-600">({step.wait_time_minutes} min wachten)</span>
                     )}
@@ -385,7 +386,7 @@ export function RecipeDetail() {
               {meanwhileSteps.map((step, i) => (
                 <li key={i} className="flex gap-2 items-start text-sm text-gray-700">
                   <span className="shrink-0 mt-1.5 w-1.5 h-1.5 rounded-full bg-sky-400" />
-                  {step.description}
+                  <StepText text={step.description} ingredients={recipe.ingredients} />
                 </li>
               ))}
             </ul>

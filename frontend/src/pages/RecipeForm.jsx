@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { Loader2, Link as LinkIcon, X, ChevronRight, ChevronLeft } from 'lucide-react'
 import { StepEditor, stepsFromApi, stepsToApi } from '../components/StepEditor'
 import { RecipeImagePicker } from '../components/RecipeImagePicker'
+import { normName, renameTag, unknownTags } from '../lib/stepIngredients'
 
 const EMPTY = {
   name: '', description: '', cook_time: '', prep_time: '', difficulty: '',
@@ -39,9 +40,22 @@ export function RecipeForm() {
   // Ingredient two-phase state
   const [ingredientPhase, setIngredientPhase] = useState('names') // 'names' | 'amounts'
   const [ingredientNamesText, setIngredientNamesText] = useState('')
+  const [namesCaret, setNamesCaret] = useState(0)
+  const namesRef = useRef(null)
 
   // Steps as a structured main/meanwhile list (see StepEditor)
   const [editorSteps, setEditorSteps] = useState([])
+
+  // Catalog names (same spelling as the shopping list) for autocomplete.
+  const [catalogNames, setCatalogNames] = useState([])
+  useEffect(() => {
+    Promise.resolve()
+      .then(() => api.getCatalog())
+      .then(c => setCatalogNames(
+        (c?.items || []).slice().sort((a, b) => (b.in_recepten || 0) - (a.in_recepten || 0)).map(i => i.naam),
+      ))
+      .catch(() => setCatalogNames([]))
+  }, [])
 
   useEffect(() => {
     if (isEdit) {
@@ -77,6 +91,28 @@ export function RecipeForm() {
     setNewTag('')
   }
 
+  // The line the caret is on in the names textarea, and catalog names for it.
+  function currentLine() {
+    const t = ingredientNamesText
+    const start = t.lastIndexOf('\n', Math.max(0, namesCaret - 1)) + 1
+    let end = t.indexOf('\n', namesCaret)
+    if (end === -1) end = t.length
+    return { start, end, text: t.slice(start, end) }
+  }
+
+  function applyNameSuggestion(name) {
+    const { start, end } = currentLine()
+    const t = ingredientNamesText
+    const next = t.slice(0, start) + name + t.slice(end)
+    setIngredientNamesText(next)
+    const pos = start + name.length
+    setNamesCaret(pos)
+    requestAnimationFrame(() => {
+      namesRef.current?.focus()
+      namesRef.current?.setSelectionRange(pos, pos)
+    })
+  }
+
   function confirmIngredientNames() {
     const lines = ingredientNamesText.split('\n').map(l => l.trim()).filter(Boolean)
     // Preserve existing amounts when name matches
@@ -84,6 +120,20 @@ export function RecipeForm() {
       map[ing.name.toLowerCase()] = ing
       return map
     }, {})
+    // Same line, new spelling: let step tags follow the rename.
+    const oldNames = form.ingredients.map(i => i.name)
+    const newKeys = new Set(lines.map(normName))
+    if (oldNames.length === lines.length) {
+      const renames = oldNames
+        .map((o, i) => [o, lines[i]])
+        .filter(([o, n]) => normName(o) !== normName(n) && !newKeys.has(normName(o)))
+      if (renames.length) {
+        setEditorSteps(steps => steps.map(s => ({
+          ...s,
+          description: renames.reduce((d, [o, n]) => renameTag(d, o, n), s.description),
+        })))
+      }
+    }
     setForm(f => ({
       ...f,
       ingredients: lines.map((name, i) => {
@@ -100,11 +150,30 @@ export function RecipeForm() {
   }
 
   function updateIngredient(i, key, val) {
+    if (key === 'name') {
+      const oldName = form.ingredients[i]?.name
+      if (oldName && normName(oldName) !== normName(val) && val.trim()) {
+        setEditorSteps(steps => steps.map(s => ({ ...s, description: renameTag(s.description, oldName, val) })))
+      }
+    }
     setForm(f => {
       const next = [...f.ingredients]
       next[i] = { ...next[i], [key]: val }
       return { ...f, ingredients: next }
     })
+  }
+
+  // A step tag picked an ingredient that is not in the recipe yet: add it.
+  function addIngredientFromStep(name) {
+    const key = normName(name)
+    if (!key || form.ingredients.some(i => normName(i.name) === key)) return
+    if (ingredientPhase === 'names') {
+      setIngredientNamesText(t => (t.trim() ? `${t.replace(/\s+$/, '')}\n${name}` : name))
+    }
+    setForm(f => ({
+      ...f,
+      ingredients: [...f.ingredients, { name, amount: '', unit: '', sort_order: f.ingredients.length }],
+    }))
   }
 
   function removeIngredient(i) {
@@ -182,6 +251,17 @@ export function RecipeForm() {
   if (loading) return <div className="p-6 text-center text-gray-400">Laden...</div>
 
   const stepCount = editorSteps.filter(s => s.description.trim()).length
+  const recipeNames = ingredientPhase === 'names'
+    ? ingredientNamesText.split('\n').map(l => l.trim()).filter(Boolean)
+    : form.ingredients.map(i => i.name).filter(n => n.trim())
+  const lineQuery = ingredientPhase === 'names' ? normName(currentLine().text) : ''
+  const nameSuggestions = lineQuery.length >= 2
+    ? catalogNames
+      .filter(n => normName(n).includes(lineQuery) && normName(n) !== lineQuery)
+      .sort((a, b) => (normName(a).startsWith(lineQuery) ? 0 : 1) - (normName(b).startsWith(lineQuery) ? 0 : 1))
+      .slice(0, 6)
+    : []
+  const missingTags = unknownTags(editorSteps, recipeNames.map(name => ({ name })))
 
   return (
     <form onSubmit={submit} className="w-full p-4 pb-28 max-w-lg mx-auto">
@@ -369,13 +449,26 @@ export function RecipeForm() {
         {ingredientPhase === 'names' ? (
           <div>
             <textarea
+              ref={namesRef}
               value={ingredientNamesText}
-              onChange={e => setIngredientNamesText(e.target.value)}
+              onChange={e => { setIngredientNamesText(e.target.value); setNamesCaret(e.target.selectionStart) }}
+              onClick={e => setNamesCaret(e.target.selectionStart)}
+              onKeyUp={e => setNamesCaret(e.target.selectionStart)}
               placeholder={'Bloem\nSuiker\nEieren\n...'}
               rows={6}
               className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 resize-none"
             />
-            <p className="text-xs text-gray-400 mt-1 mb-2">Één ingrediënt per regel</p>
+            {nameSuggestions.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-1" data-testid="name-suggestions">
+                {nameSuggestions.map(n => (
+                  <button key={n} type="button" onMouseDown={e => { e.preventDefault(); applyNameSuggestion(n) }}
+                    className="text-xs px-2 py-1 rounded-full border border-green-200 bg-green-50 text-green-800 hover:bg-green-100">
+                    {n}
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="text-xs text-gray-400 mt-1 mb-2">Één ingrediënt per regel. Tik op een voorstel om de bestaande schrijfwijze te gebruiken.</p>
             <button
               type="button"
               onClick={confirmIngredientNames}
@@ -390,6 +483,9 @@ export function RecipeForm() {
             {form.ingredients.length === 0 && (
               <p className="text-sm text-gray-400 italic">Geen ingrediënten. Ga terug om namen in te voeren.</p>
             )}
+            <datalist id="catalog-names">
+              {catalogNames.map(n => <option key={n} value={n} />)}
+            </datalist>
             {form.ingredients.map((ing, i) => (
               <div key={i} className="flex gap-2 items-center">
                 <input
@@ -406,6 +502,7 @@ export function RecipeForm() {
                 />
                 <input
                   value={ing.name}
+                  list="catalog-names"
                   onChange={e => updateIngredient(i, 'name', e.target.value)}
                   className="flex-1 border border-gray-200 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
                 />
@@ -427,7 +524,19 @@ export function RecipeForm() {
             <span className="text-xs text-gray-400">{stepCount} stap{stepCount !== 1 ? 'pen' : ''}</span>
           )}
         </div>
-        <StepEditor steps={editorSteps} onChange={setEditorSteps} />
+        <StepEditor
+          steps={editorSteps}
+          onChange={setEditorSteps}
+          recipeNames={recipeNames}
+          catalogNames={catalogNames}
+          onNewIngredient={addIngredientFromStep}
+        />
+        {missingTags.length > 0 && (
+          <p className="mt-3 text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2" data-testid="unknown-tags">
+            Niet in de ingrediëntenlijst: {missingTags.join(', ')}. In de kooksessie staat daar geen hoeveelheid bij.
+            Je kunt gewoon opslaan.
+          </p>
+        )}
       </section>
 
       {isEdit && (
