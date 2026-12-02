@@ -165,7 +165,7 @@ def test_active_session_omits_estimate_when_recipe_has_no_cook_time(client):
     assert active["total_steps"] == 2
 
 
-def test_pending_reviews_includes_cook_for_new_cooking_mode_sessions(client):
+def test_pending_reviews_includes_cook_for_new_cooking_mode_sessions(client, na_het_eten):
     recipe = make_recipe(client)
     session = start_cooking(client, recipe["id"], cooked_by="michael")
     client.post(f"/sessions/{session['id']}/finish")
@@ -175,7 +175,7 @@ def test_pending_reviews_includes_cook_for_new_cooking_mode_sessions(client):
     assert len(client.get("/sessions/pending/rachel").json()) == 1
 
 
-def test_pending_reviews_excludes_cook_for_legacy_sessions(client):
+def test_pending_reviews_excludes_cook_for_legacy_sessions(client, na_het_eten):
     recipe = make_recipe(client)
     client.post("/sessions/", json={"recipe_id": recipe["id"], "cooked_by": "michael"})
 

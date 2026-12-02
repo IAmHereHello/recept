@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { getUser } from '../lib/user'
-import { pushSupported, pushStatus, enablePush, disablePush, sendTestPush } from '../lib/push'
+import { pushSupported, pushStatus, enablePush, disablePush, sendTestPush, currentSubscription } from '../lib/push'
 import { Bell, BellOff, Send, Loader2 } from 'lucide-react'
 
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition disabled:opacity-50'
 
 // Instellingen > Meldingen: per device on/off + test, the list of subscribed
-// phones, and the default reminder times.
+// phones, and per kind of notification an on/off switch for this device with
+// its time (times are shared by both phones).
 export function PushSettings() {
   const [status, setStatus] = useState(null)
   const [busy, setBusy] = useState(null)
@@ -15,6 +16,8 @@ export function PushSettings() {
   const [devices, setDevices] = useState([])
   const [times, setTimes] = useState(null)
   const [timesSaved, setTimesSaved] = useState(false)
+  const [kinds, setKinds] = useState(null) // [{ soort, naam, uitleg, tijd_instelling, aan }]
+  const [endpoint, setEndpoint] = useState(null)
   const supported = pushSupported()
 
   async function refresh() {
@@ -25,6 +28,21 @@ export function PushSettings() {
       setMessage({ ok: false, text: e.message })
     }
     api.getFreezerPlan().then(p => setDevices(p.apparaten)).catch(() => {})
+    // The list of kinds comes from the server, so new kinds appear here by themselves.
+    try {
+      const sub = await currentSubscription()
+      setEndpoint(sub?.endpoint || null)
+      const res = await api.getNotificationKinds(sub?.endpoint || null)
+      setKinds(res.soorten)
+    } catch {
+      setKinds(k => k || [])
+    }
+  }
+
+  async function toggleKind(kind) {
+    if (!endpoint) return
+    const res = await api.setNotificationKind(endpoint, kind.soort, !kind.aan)
+    setKinds(res.soorten)
   }
 
   useEffect(() => {
@@ -122,29 +140,56 @@ export function PushSettings() {
         )}
       </div>
 
-      {times && (
-        <div className="mt-4">
-          <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">Standaardtijden meldingen</div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="text-sm text-gray-700">
-              Uithalen (avond ervoor)
-              <input type="time" value={times.uithalen} onChange={e => setTimes(t => ({ ...t, uithalen: e.target.value }))}
-                className="mt-1 w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm" />
-            </label>
-            <label className="text-sm text-gray-700">
-              Invriezen (kookdag)
-              <input type="time" value={times.invriezen} onChange={e => setTimes(t => ({ ...t, invriezen: e.target.value }))}
-                className="mt-1 w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm" />
-            </label>
-          </div>
-          <label className="block text-sm text-gray-700 mt-3">
-            Melding klaarzetten voor morgen
-            <input type="time" value={times.klaarzetten || '21:00'} onChange={e => setTimes(t => ({ ...t, klaarzetten: e.target.value }))}
-              className="mt-1 w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm" />
-          </label>
-          <button onClick={saveTimes} className={`${btn} mt-2 border border-gray-300 text-gray-700 hover:bg-white`}>
-            {timesSaved ? 'Opgeslagen' : 'Tijden opslaan'}
-          </button>
+      {kinds && kinds.length > 0 && (
+        <div className="mt-4" data-testid="meldingsoorten">
+          <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">Soorten meldingen op dit apparaat</div>
+          {!status?.aangemeld && (
+            <p className="text-xs text-gray-500 mb-1">Zet eerst meldingen aan op dit apparaat; daarna kun je hier per soort kiezen.</p>
+          )}
+          <ul className="divide-y divide-gray-100">
+            {kinds.map(kind => (
+              <li key={kind.soort} className="py-2 flex items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm text-gray-800">{kind.naam}</div>
+                  <div className="text-xs text-gray-400">{kind.uitleg}</div>
+                </div>
+                {kind.tijd_instelling && times && (
+                  <input
+                    type="time"
+                    aria-label={`Tijd ${kind.naam}`}
+                    value={times[kind.tijd_instelling] || ''}
+                    onChange={e => setTimes(t => ({ ...t, [kind.tijd_instelling]: e.target.value }))}
+                    className="w-24 border border-gray-200 rounded-lg px-2 py-1 text-sm"
+                  />
+                )}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={kind.aan}
+                  aria-label={kind.naam}
+                  disabled={!status?.aangemeld}
+                  onClick={() => toggleKind(kind)}
+                  className={`relative w-11 h-6 rounded-full transition shrink-0 disabled:opacity-40 ${kind.aan ? 'bg-green-600' : 'bg-gray-300'}`}
+                >
+                  <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${kind.aan ? 'left-[22px]' : 'left-0.5'}`} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {times && (
+            <>
+              <label className="flex items-center gap-3 py-2 text-sm text-gray-800">
+                <span className="flex-1">Snack: pop-up vanaf <span className="block text-xs text-gray-400">Bij snacks komt geen melding, alleen de pop-up bij openen van de app</span></span>
+                <input type="time" aria-label="Tijd snack" value={times.beoordelen_snack || '16:00'}
+                  onChange={e => setTimes(t => ({ ...t, beoordelen_snack: e.target.value }))}
+                  className="w-24 border border-gray-200 rounded-lg px-2 py-1 text-sm" />
+              </label>
+              <p className="text-xs text-gray-400">Tijden gelden voor beide telefoons. Aan/uit geldt alleen voor dit apparaat.</p>
+              <button onClick={saveTimes} className={`${btn} mt-2 border border-gray-300 text-gray-700 hover:bg-white`}>
+                {timesSaved ? 'Opgeslagen' : 'Tijden opslaan'}
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from app import push
+from app import notifications, push
 from app.database import get_db
 
 log = logging.getLogger("vriezerplan")
@@ -332,15 +332,21 @@ def sync_with_planner(conn: Connection) -> dict:
 
 # ---------------------------------------------------------------- sending
 
-def send_to_all(conn: Connection, data: dict, only_endpoint: Optional[str] = None) -> dict:
-    """Send one message to every subscribed phone (or one). Cleans up dead
-    subscriptions. Returns counts."""
+def send_to_all(conn: Connection, data: dict, only_endpoint: Optional[str] = None,
+                kind: Optional[str] = None, person: Optional[str] = None) -> dict:
+    """Send one message to every subscribed phone (or one). kind: the
+    notification kind; phones that switched it off are skipped. person: only
+    phones of that person. Cleans up dead subscriptions. Returns counts."""
     q = "SELECT * FROM push_subscriptions"
     args: tuple = ()
     if only_endpoint:
         q += " WHERE endpoint = ?"
         args = (only_endpoint,)
     subs = conn.execute(q, args).fetchall()
+    if person:
+        subs = [s for s in subs if s["person"] == person]
+    if kind:
+        subs = [s for s in subs if kind not in notifications.muted_set(s["muted_kinds"])]
     ok = failed = removed = 0
     for s in subs:
         res = push.send(s["endpoint"], s["p256dh"], s["auth"], data)
@@ -381,7 +387,7 @@ def send_due(conn: Connection) -> list[int]:
         conn.commit()
         if not claimed:
             continue
-        result = send_to_all(conn, reminder_message(r))
+        result = send_to_all(conn, reminder_message(r), kind=r["kind"])
         if result["apparaten"] and not result["gelukt"] and result["mislukt"]:
             # Every phone failed for a temporary reason: try again next minute
             # (still within the catch-up window).
@@ -392,6 +398,11 @@ def send_due(conn: Connection) -> list[int]:
         conn.commit()
     return sent
 
+
+notifications.register("invriezen", "Invriezen", "Herinnering om een gerecht in de vriezer te zetten",
+                       10, "invriezen")
+notifications.register("uithalen", "Uithalen", "Herinnering om een gerecht uit de vriezer te halen",
+                       20, "uithalen")
 
 EXTRA_TICK_JOBS: list = []  # other features (kookplan) add a job(conn) here
 
@@ -643,6 +654,34 @@ def check_subscription(payload: dict = Body(...), conn: Connection = Depends(get
         return {"aangemeld": False}
     return {"aangemeld": True, "naam": row["device_name"], "persoon": row["person"],
             "laatst_gelukt": row["last_success_at"], "laatste_fout": row["last_error"]}
+
+
+@router.post("/apparaten/soorten")
+def device_kinds(payload: dict = Body(...), conn: Connection = Depends(get_db)):
+    """All notification kinds with on/off for this phone (by endpoint)."""
+    row = conn.execute("SELECT * FROM push_subscriptions WHERE endpoint = ?", (payload.get("endpoint"),)).fetchone()
+    muted = notifications.muted_set(row["muted_kinds"]) if row else set()
+    return {"aangemeld": row is not None,
+            "soorten": [{**k, "aan": k["soort"] not in muted} for k in notifications.kinds()]}
+
+
+@router.put("/apparaten/soorten")
+def set_device_kind(payload: dict = Body(...), conn: Connection = Depends(get_db)):
+    row = conn.execute("SELECT * FROM push_subscriptions WHERE endpoint = ?", (payload.get("endpoint"),)).fetchone()
+    if not row:
+        raise HTTPException(404, "Dit apparaat is niet aangemeld")
+    kind = payload.get("soort")
+    if not notifications.known(kind):
+        raise HTTPException(400, "Onbekende soort melding")
+    muted = notifications.muted_set(row["muted_kinds"])
+    if payload.get("aan", True):
+        muted.discard(kind)
+    else:
+        muted.add(kind)
+    conn.execute("UPDATE push_subscriptions SET muted_kinds = ? WHERE id = ?",
+                 (notifications.muted_text(muted), row["id"]))
+    conn.commit()
+    return device_kinds({"endpoint": payload.get("endpoint")}, conn)
 
 
 @router.post("/apparaten/afmelden")

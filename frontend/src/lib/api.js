@@ -116,6 +116,16 @@ export const api = {
   unsubscribePush: (endpoint) => req('POST', '/vriezerplan/apparaten/afmelden', { endpoint }),
   removePushDevice: (id) => req('DELETE', `/vriezerplan/apparaten/${id}`),
   testPush: (endpoint) => req('POST', '/vriezerplan/push/test', { endpoint }),
+  getNotificationKinds: (endpoint) => req('POST', '/vriezerplan/apparaten/soorten', { endpoint }),
+  setNotificationKind: (endpoint, soort, aan) => req('PUT', '/vriezerplan/apparaten/soorten', { endpoint, soort, aan }),
+
+  // Beoordelen na het eten
+  getOpenRatings: (persoon, datum, vak) => {
+    const q = new URLSearchParams(Object.entries({ persoon, datum, vak }).filter(([, v]) => v))
+    return req('GET', `/beoordelen/open?${q}`)
+  },
+  rateRequest: (id, sterren) => req('POST', `/beoordelen/${id}/sterren`, { sterren }),
+  notEaten: (id) => req('POST', `/beoordelen/${id}/niet-gegeten`),
 
   // Kookplan (cook / prep moments)
   getCookPlan: (van, tot) => req('GET', `/kookplan?van=${van}&tot=${tot}`),

@@ -45,6 +45,7 @@ ReceptApp/
 │   ├── uploads/                 # Uploaded photos (git-ignored)
 │   └── app/
 │       ├── config.py            # Shared paths (UPLOAD_DIR)
+│       ├── notifications.py     # Registry of notification kinds (Instellingen > Meldingen lists them; per phone only switched-off kinds are stored)
 │       ├── push.py              # Web Push: VAPID keys (backend/secrets/, not in git), RFC 8291 encryption, send
 │       ├── database.py          # SQLite connection, init_db()
 │       ├── models.py            # Pydantic schemas
@@ -61,6 +62,7 @@ ReceptApp/
 │           ├── home.py          # GET /home: points summary, Saturday weigh reminder, today, fitness, open shopping lines
 │           ├── fitness.py       # Fitness tracker: schemas (import + bijwerken), live workout log, Sportschool points, history, oefenvoorkeuren, export part
 │           ├── cook_plan.py     # Kookplan: cook/prep moments with portion division, import, links vriezerplan reminders, 21:00 prep push (tick job)
+│           ├── beoordelen.py    # Beoordelen na het eten: eat moment per cook session per person (kookplan > planner > start time), pop-up queue, combined rating push per moment, "niet gegeten", export part
 │           └── freezer_plan.py  # Vriezerplan: invriezen/uithalen reminders, auto from planner freezer links, import, push subscriptions, minute loop (tick)
 └── frontend/
     ├── vite.config.js
