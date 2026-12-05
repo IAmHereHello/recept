@@ -64,10 +64,17 @@ def _ah_of(c: Optional[dict]) -> Optional[dict]:
 
 def _store_lines(conn: Connection, list_id: int, start: str, end: str) -> None:
     """(Re)build the planner lines of a list. Ticks and "needed" marks are
-    kept per catalog item + unit; typed-in lines are not touched."""
-    old = {(r["catalog_id"], r["unit"]): (r["checked"], r["needed"], r["updated_at"]) for r in conn.execute(
-        "SELECT catalog_id, unit, checked, needed, updated_at FROM shopping_lines WHERE list_id = ? AND kind = 'recept'",
-        (list_id,))}
+    kept per catalog item + unit; typed-in lines are not touched. Manual
+    quantities ("nodig", "al in huis") and the computed quantity at the time
+    of that change are kept per catalog item + same unit, so the list can
+    show when the calculation changed since (berekend_gewijzigd)."""
+    old, manual = {}, {}
+    for r in conn.execute(
+            """SELECT catalog_id, unit, checked, needed, updated_at, manual_quantity, have_quantity, computed_at_manual
+               FROM shopping_lines WHERE list_id = ? AND kind = 'recept'""", (list_id,)):
+        old[(r["catalog_id"], r["unit"])] = (r["checked"], r["needed"], r["updated_at"])
+        if r["manual_quantity"] is not None or r["have_quantity"] is not None:
+            manual[(r["catalog_id"], r["unit"])] = (r["manual_quantity"], r["have_quantity"], r["computed_at_manual"])
     # The same item may already be ticked under a numbered unit; a line that
     # moves from "snufje" to "1 tl" keeps its tick too.
     old_by_item = {}
@@ -77,11 +84,13 @@ def _store_lines(conn: Connection, list_id: int, start: str, end: str) -> None:
     for line in S.compute_lines(conn, start, end):
         key = (line["catalog_id"], line["unit"])
         checked, needed, updated = old.get(key) or old_by_item.get(line["catalog_id"]) or (0, 0, None)
+        man, have, at = manual.get(key) if line["unit"] is not None and key in manual else (None, None, None)
         conn.execute(
-            """INSERT INTO shopping_lines (list_id, kind, catalog_id, unit, quantity, recipes_json, checked, needed, updated_at)
-               VALUES (?, 'recept', ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))""",
+            """INSERT INTO shopping_lines (list_id, kind, catalog_id, unit, quantity, recipes_json, checked, needed,
+                                           updated_at, manual_quantity, have_quantity, computed_at_manual, from_freezer)
+               VALUES (?, 'recept', ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?)""",
             (list_id, line["catalog_id"], line["unit"], line["quantity"], json.dumps(line["recipes"]),
-             checked, needed, updated),
+             checked, needed, updated, man, have, at, line.get("from_freezer")),
         )
     conn.execute("UPDATE shopping_lists SET generated_at = datetime('now') WHERE id = ?", (list_id,))
 
@@ -96,7 +105,41 @@ def get_or_create_list(conn: Connection, start: str, end: str) -> int:
     return list_id
 
 
+def _quantities(r: dict) -> dict:
+    """New per-line fields for computed / manual / freezer quantities.
+
+    berekend: the computed quantity to buy (after freezer stock). te_kopen:
+    effective quantity = (aangepast if set else berekend) minus in_huis, at
+    least 0; None for lines without a number and typed-in lines."""
+    unit = r["unit"]
+    computed = r["quantity"] if r["kind"] == "recept" else None
+    manual, have = r.get("manual_quantity"), r.get("have_quantity")
+    ff = r.get("from_freezer")
+    effective = None
+    if computed is not None and unit is not None:
+        base = manual if manual is not None else computed
+        effective = round(max(0.0, base - (have or 0)), 3)
+    changed = None
+    at = r.get("computed_at_manual")
+    if (manual is not None or have is not None) and at is not None and computed is not None \
+            and abs(at - computed) > 1e-6:
+        changed = {"was": at, "nu": computed,
+                   "tekst": f"Berekend is nu {S.fmt_quantity(computed, unit)} (was {S.fmt_quantity(at, unit)})"}
+    return {
+        "berekend": S.fmt_quantity(computed, unit) if computed is not None else "",
+        "berekend_aantal": computed,
+        "aangepast": manual, "in_huis": have,
+        "te_kopen": effective,
+        "uit_vriezer": ff if ff else None,
+        "uit_vriezer_tekst": f"{S.fmt_quantity(ff, unit)} uit de vriezer" if ff and unit is not None else None,
+        "gedekt": effective is not None and effective <= 0,
+        "berekend_gewijzigd": changed,
+        "bewerkbaar": r["kind"] == "recept" and unit is not None and computed is not None,
+    }
+
+
 def _line_out(r: dict, catalog: dict[int, dict]) -> dict:
+    q = _quantities(r)
     if r["kind"] == "recept":
         c = catalog.get(r["catalog_id"]) or {}
         dept_id, dept = c.get("department_id"), c.get("department_name")
@@ -108,21 +151,29 @@ def _line_out(r: dict, catalog: dict[int, dict]) -> dict:
         dept_id = r["department_id"] if r["department_id"] is not None else (c or {}).get("department_id")
         dept = None
         home = False
+    # hoeveelheid / aantal: what to buy (after freezer stock and manual edits).
+    amount = q["te_kopen"] if q["te_kopen"] is not None else r["quantity"]
     return {
         "id": r["id"], "soort": r["kind"], "naam": name,
-        "hoeveelheid": S.fmt_quantity(r["quantity"], r["unit"]),
-        "aantal": r["quantity"], "eenheid": r["unit"],
+        "hoeveelheid": S.fmt_quantity(amount, r["unit"]),
+        "aantal": amount, "eenheid": r["unit"],
         "recepten": json.loads(r["recipes_json"] or "[]"),
         "afdeling_id": dept_id, "afdeling": dept,
         "meestal_in_huis": home, "afgevinkt": bool(r["checked"]), "nodig": bool(r["needed"]),
         "catalogus_id": r["catalog_id"], "ah": _ah_of(c),
         "bijgewerkt_op": r["updated_at"],
+        **q,
     }
 
 
 def _on_list(line: dict) -> bool:
     """Part of the main list (not the "usually at home" block)?"""
     return not line["meestal_in_huis"] or line["nodig"]
+
+
+def _to_buy(line: dict) -> bool:
+    """On the main list and not fully covered by the freezer or "al in huis"."""
+    return _on_list(line) and not line.get("gedekt")
 
 
 def _pack_label(amount, unit) -> Optional[str]:
@@ -139,25 +190,24 @@ def build_ah(lines: list[dict], raw: dict[int, dict]) -> dict:
     groups: dict[Any, dict] = {}
     not_linked = []
     for line in lines:
-        if line["afgevinkt"] or not _on_list(line):
+        if line["afgevinkt"] or not _to_buy(line):
             continue
         if not line["ah"]:
             not_linked.append({"naam": line["naam"], "hoeveelheid": line["hoeveelheid"], "regel_id": line["id"]})
             continue
         key = ("c", line["catalogus_id"])
         g = groups.setdefault(key, {"line": line, "rows": []})
-        r = raw[line["id"]]
         if line["soort"] == "handmatig":
             g["rows"].append({"unit": None, "quantity": None})
-        else:
-            g["rows"].append({"unit": r["unit"], "quantity": r["quantity"]})
+        else:  # effective quantity: after freezer stock and manual edits
+            g["rows"].append({"unit": line["eenheid"], "quantity": line["aantal"]})
     items = []
     for g in groups.values():
         line, ah = g["line"], g["line"]["ah"]
         res = S.packages_needed(g["rows"], ah["hoeveelheid"], ah["eenheid"])
         price = round(res["aantal"] * ah["prijs"], 2) if ah["prijs"] is not None else None
         need = [l["hoeveelheid"] for l in lines if l["catalogus_id"] == line["catalogus_id"]
-                and not l["afgevinkt"] and _on_list(l) and l["hoeveelheid"]]
+                and not l["afgevinkt"] and _to_buy(l) and l["hoeveelheid"]]
         items.append({
             "naam": line["naam"], "nodig": " + ".join(need), "ah_id": ah["id"], "ah_naam": ah["naam"],
             "catalogus_id": line["catalogus_id"],
@@ -175,6 +225,41 @@ def build_ah(lines: list[dict], raw: dict[int, dict]) -> dict:
         "meegaan": items, "niet_mee": not_linked, "links": links, "aantal_producten": len(per_id),
         "geschatte_totaalprijs": total, "prijs_onvolledig": any(i["geschatte_prijs"] is None for i in items),
     }
+
+
+def price_estimate(lines: list[dict]) -> dict:
+    """Estimated price of the whole list (ticked lines too, since those are
+    bought as well): per catalog item the AH packages for the effective
+    quantities times ah_price. "Meestal in huis" lines that are not needed and
+    fully covered lines do not count. regels_zonder_prijs: lines to buy
+    without an AH link or without a price. benadering: false only when every
+    line has a price and every package count is exact."""
+    groups: dict[Any, dict] = {}
+    without = 0
+    for line in lines:
+        if not _to_buy(line):
+            continue
+        ah = line["ah"]
+        if not ah or ah["prijs"] is None:
+            without += 1
+            continue
+        g = groups.setdefault(line["catalogus_id"], {"ah": ah, "rows": []})
+        if line["soort"] == "handmatig":
+            g["rows"].append({"unit": None, "quantity": None})
+        else:
+            g["rows"].append({"unit": line["eenheid"], "quantity": line["aantal"]})
+    total, exact, priced = 0.0, True, 0
+    for g in groups.values():
+        res = S.packages_needed(g["rows"], g["ah"]["hoeveelheid"], g["ah"]["eenheid"])
+        total += res["aantal"] * g["ah"]["prijs"]
+        exact = exact and res["exact"]
+        priced += len(g["rows"])
+    total = round(total, 2)
+    text = f"Geschatte prijs: € {total:.2f}".replace(".", ",")
+    if without:
+        text += f" · {without} {'regel' if without == 1 else 'regels'} zonder prijs"
+    return {"totaal": total, "regels_met_prijs": priced, "regels_zonder_prijs": without,
+            "benadering": bool(without) or not exact, "tekst": text}
 
 
 def list_payload(conn: Connection, list_id: int) -> dict:
@@ -200,6 +285,7 @@ def list_payload(conn: Connection, list_id: int) -> dict:
         "id": lst["id"], "van": lst["start_date"], "tot": lst["end_date"], "gemaakt_op": lst["generated_at"],
         "standaardweek": {"van": default_start, "tot": default_end},
         "afdelingen": depts, "regels": lines, "ah": build_ah(lines, raw),
+        "prijsschatting": price_estimate(lines),
     }
 
 
@@ -217,6 +303,12 @@ class LineUpdate(BaseModel):
     nodig: Optional[bool] = None
     tekst: Optional[str] = None
     afdeling_id: Optional[int] = None
+    # Planner lines with a number only. aangepast: quantity to buy instead of
+    # the computed one; in_huis: amount already at home. null clears one;
+    # terugzetten: true clears both (back to the computed quantity).
+    aangepast: Optional[float] = None
+    in_huis: Optional[float] = None
+    terugzetten: Optional[bool] = None
 
 
 class ManualLineIn(BaseModel):
@@ -293,6 +385,19 @@ def update_line(line_id: int, body: LineUpdate, conn: Connection = Depends(get_d
             _check_department(conn, fields["afdeling_id"])
             sets.append("department_id = ?")
             vals.append(fields["afdeling_id"])
+    if fields.get("terugzetten"):
+        sets += ["manual_quantity = NULL", "have_quantity = NULL", "computed_at_manual = NULL"]
+    elif "aangepast" in fields or "in_huis" in fields:
+        if row["kind"] != "recept" or row["unit"] is None or row["quantity"] is None:
+            raise HTTPException(400, "Bij deze regel kun je geen hoeveelheid aanpassen")
+        manual = fields["aangepast"] if "aangepast" in fields else row["manual_quantity"]
+        have = fields["in_huis"] if "in_huis" in fields else row["have_quantity"]
+        for v in (manual, have):
+            if v is not None and v < 0:
+                raise HTTPException(400, "Een hoeveelheid kan niet negatief zijn")
+        have = have or None  # 0 at home = nothing at home
+        sets += ["manual_quantity = ?", "have_quantity = ?", "computed_at_manual = ?"]
+        vals += [manual, have, row["quantity"] if manual is not None or have is not None else None]
     if sets:
         conn.execute(f"UPDATE shopping_lines SET {', '.join(sets)}, updated_at = datetime('now') WHERE id = ?",
                      (*vals, line_id))
@@ -689,11 +794,13 @@ def _export_line(l: dict, ah_items: dict) -> dict:
         "naam": l["naam"], "hoeveelheid": l["hoeveelheid"] or None, "aantal": l["aantal"], "eenheid": l["eenheid"],
         "soort": l["soort"], "recepten": l["recepten"], "afgevinkt": l["afgevinkt"],
         "meestal_in_huis": l["meestal_in_huis"], "nodig": l["nodig"], "ah_gekoppeld": l["ah"] is not None,
+        "berekend": l["berekend"] or None, "aangepast": l["aangepast"], "in_huis": l["in_huis"],
+        "uit_vriezer": l["uit_vriezer_tekst"], "gedekt": l["gedekt"], "berekend_gewijzigd": l["berekend_gewijzigd"],
     }
     if l["ah"]:
         out["ah_id"] = l["ah"]["id"]
         out["ah_naam"] = l["ah"]["naam"]
-        out["ah_verpakkingen"] = ah_items.get(l["catalogus_id"]) if _on_list(l) and not l["afgevinkt"] else None
+        out["ah_verpakkingen"] = ah_items.get(l["catalogus_id"]) if _to_buy(l) and not l["afgevinkt"] else None
     return out
 
 
@@ -721,18 +828,25 @@ def export_shopping(conn: Connection, ws: str) -> dict:
     ah_items = {i["catalogus_id"]: i["verpakkingen"] for i in data["ah"]["meegaan"]}
     groups: dict[str, list] = {}
     order = [d["naam"] for d in data["afdelingen"]] + ["Zonder afdeling"]
-    home = []
+    home, covered = [], []
     for l in data["regels"]:
         if not _on_list(l):
             home.append(_export_line(l, ah_items))
+            continue
+        if l["gedekt"]:
+            covered.append(_export_line(l, ah_items))
             continue
         groups.setdefault(l["afdeling"] or "Zonder afdeling", []).append(_export_line(l, ah_items))
     return {
         "van": ws, "tot": end, "opgeslagen": stored, "gemaakt_op": data["gemaakt_op"] if stored else None,
         "uitleg": "Regels per afdeling in looproute-volgorde. 'meestal_in_huis' staat apart tenzij 'nodig' is "
-                  "aangevinkt. 'opgeslagen' false = nog niet geopend op /boodschappen, dus zonder afvinkstatus.",
+                  "aangevinkt. 'opgeslagen' false = nog niet geopend op /boodschappen, dus zonder afvinkstatus. "
+                  "'hoeveelheid' is wat je koopt (na vriezervoorraad en eigen aanpassingen); regels die helemaal "
+                  "uit de vriezer of uit huis komen staan onder 'gedekt' en gaan niet naar AH.",
         "afdelingen": [{"afdeling": name, "regels": groups[name]} for name in order if name in groups],
         "meestal_in_huis": home,
+        "gedekt": covered,
+        "prijsschatting": data["prijsschatting"],
         "ah": {
             "links": data["ah"]["links"],
             "meegaan": [{"naam": i["naam"], "ah_id": i["ah_id"], "verpakkingen": i["verpakkingen"],
