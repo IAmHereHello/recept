@@ -15,6 +15,11 @@ function shiftWeek(iso, weeks) {
 
 const nl = (v) => (v == null ? '–' : String(v).replace('.', ','))
 
+function personText(p) {
+  if (p.soort === 'elders') return `elders: ${p.label || 'elders'}${p.kcal != null ? ` (ca. ${p.kcal} kcal)` : ''}`
+  return `${p.recept}${p.soort === 'vriezer' ? ' uit de vriezer' : ''} (${nl(p.porties)})`
+}
+
 function WeekTable({ week, title }) {
   return (
     <section className="mb-6">
@@ -35,14 +40,22 @@ function WeekTable({ week, title }) {
                       <td className="py-0.5">
                         {s?.recept ? (
                           <>
-                            <Link to={`/recipes/${s.recept_id}`} className="text-gray-900 hover:text-green-600">{s.recept}</Link>
+                            {s.recept_id != null
+                              ? <Link to={`/recipes/${s.recept_id}`} className="text-gray-900 hover:text-green-600">{s.recept}</Link>
+                              : <span className="text-gray-900">{s.recept}</span>}
+                            {s.vriezer_id != null && <span className="text-xs text-blue-600"> (vriezer)</span>}
                             <span className="text-xs text-gray-500">
                               {' '}(Michael {nl(s.michael)}, Rachel {nl(s.rachel)}{s.vastgezet ? ', vast' : ''})
                               {s.kcal_michael != null && ` · kcal M ${s.kcal_michael} / R ${s.kcal_rachel}`}
                             </span>
                             {s.bijgerechten?.length > 0 && <span className="text-xs text-gray-500"> + {s.bijgerechten.join(', ')}</span>}
                           </>
-                        ) : <span className="text-gray-300">leeg</span>}
+                        ) : !s?.personen && <span className="text-gray-300">leeg</span>}
+                        {s?.personen && Object.entries(s.personen).map(([who, p]) => (
+                          <div key={who} className="text-xs text-gray-600">
+                            {who === 'michael' ? 'Michael' : 'Rachel'}: {personText(p)}
+                          </div>
+                        ))}
                       </td>
                     </tr>
                   )
@@ -52,6 +65,15 @@ function WeekTable({ week, title }) {
             <div className="text-xs text-gray-400 mt-1">
               Totaal kcal M {nl(d.totaal.kcal_michael)} / R {nl(d.totaal.kcal_rachel)} · eiwit M {nl(d.totaal.eiwit_michael)} g / R {nl(d.totaal.eiwit_rachel)} g
               {d.totaal.onvolledig && ' (onvolledig: niet alle recepten hebben kcal/eiwit)'}
+              {d.dagtotaal && (
+                <div>
+                  Per persoon: {['michael', 'rachel'].map(p => {
+                    const t = d.dagtotaal[p]
+                    if (!t) return null
+                    return `${p === 'michael' ? 'M' : 'R'} ${t.kcal_totaal} kcal${t.kcal_geschat ? ` (waarvan ${t.kcal_geschat} geschat)` : ''}${t.onbekend.length ? `, onbekend: ${t.onbekend.join(', ')}` : ''}`
+                  }).filter(Boolean).join(' · ')}
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -91,6 +113,7 @@ export function Overzicht() {
       <p className="text-sm text-gray-500 mb-4">
         Alles voor het weekmenu op één pagina. Als JSON:{' '}
         <a href={`/api/export${ws ? `?week=${ws}` : ''}`} className="underline">/api/export{ws ? `?week=${ws}` : ''}</a>
+        {' '}(kort: <a href={`/api/export?${ws ? `week=${ws}&` : ''}compact=1`} className="underline">compact=1</a>)
       </p>
       {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-2 mb-3">{error}</div>}
       {!data ? (
@@ -154,6 +177,28 @@ export function Overzicht() {
             </section>
           )}
 
+          {data.vriezervoorraad && (
+            <section className="mb-6" id="overzicht-vriezer">
+              <h2 className="text-base font-semibold text-gray-900 mb-1">Vriezervoorraad ({data.vriezervoorraad.length})</h2>
+              {data.vriezervoorraad.length === 0 ? (
+                <p className="text-sm text-gray-400">De vriezer is leeg.</p>
+              ) : (
+                <ul className="text-sm text-gray-700 list-disc pl-5">
+                  {data.vriezervoorraad.map(v => (
+                    <li key={v.id}>
+                      {v.naam}: {nl(v.hoeveelheid)} {v.eenheid === 'portie' ? 'porties' : v.eenheid}
+                      <span className="text-xs text-gray-400">
+                        {v.gereserveerd ? ` · ${nl(v.gereserveerd)} ingepland, ${nl(v.vrij)} vrij` : ''} · houdbaar tot {v.houdbaar_tot}
+                        {v.kcal_per_portie != null ? ` · ${v.kcal_per_portie} kcal${v.geschat ? ' (geschat)' : ''}` : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Link to="/vriezer" className="text-sm underline">Naar de vriezer</Link>
+            </section>
+          )}
+
           {data.catalogus && (
             <section className="mb-6">
               <h2 className="text-base font-semibold text-gray-900 mb-1">Catalogus ({data.catalogus.length})</h2>
@@ -185,7 +230,7 @@ export function Overzicht() {
                 <tbody>
                   {data.recepten.map(r => (
                     <tr key={r.id} className="border-b border-gray-50 align-top">
-                      <td className="py-1 pr-2"><Link to={r.url} className="text-gray-900 hover:text-green-600">{r.titel}</Link> <span className="text-gray-400">#{r.id}</span></td>
+                      <td className="py-1 pr-2"><Link to={r.url} className="text-gray-900 hover:text-green-600">{r.titel}</Link> <span className="text-gray-400">#{r.id}</span>{r.gearchiveerd && <span className="text-gray-400"> (gearchiveerd)</span>}</td>
                       <td className="py-1 pr-2">{r.tags.join(', ')}</td>
                       <td className="py-1 pr-2">{nl(r.kcal_per_portie)}</td>
                       <td className="py-1 pr-2">{nl(r.eiwit_per_portie)}</td>

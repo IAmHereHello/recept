@@ -28,7 +28,7 @@ const KINDS = {
   },
   planning: {
     label: 'Weekplanning',
-    help: 'Een week loopt van zondag t/m zaterdag. Per dag de vakken ontbijt, lunch, diner, snack met porties voor Michael en Rachel. Vastgezette vakken worden niet aangepast.',
+    help: 'Een week loopt van zondag t/m zaterdag. Per dag de vakken ontbijt, lunch, diner, snack. Eén gerecht voor allebei: een object met recept en porties voor michael en rachel (ontbreekt = 1). Eet iemand iets anders, geef dan een lijst gerechten: het eerste gerecht zonder "wie" is het gedeelde gerecht, gerechten met "wie" (michael, rachel of beiden) zijn voor die persoon alleen, met "porties". Uit de vriezer: "vriezer" (naam) of "vriezer_id" in plaats van "recept". Ergens anders eten: "elders" met een omschrijving, "wie" en optioneel een geschatte "kcal" (zonder "wie" geldt het voor allebei). Een vak opnieuw importeren met een gedeeld gerecht vervangt ook de eigen gerechten; alleen "wie"-gerechten wijzigen alleen die persoon. Vastgezette vakken worden niet aangepast. "leegmaken": true haalt eerst de rest van de week weg.',
     example: {
       week_start: '2026-11-29',
       dagen: [
@@ -37,7 +37,17 @@ const KINDS = {
           ontbijt: { recept: 'Overnight oats', michael: 1, rachel: 0.75 },
           diner: { recept: 'Kip teriyaki met rijst', michael: 1.5, rachel: 1, bijgerechten: [] },
         },
-        { datum: '2026-11-30', lunch: { recept: 'Kip teriyaki met rijst', michael: 1, rachel: 1 } },
+        {
+          datum: '2026-11-30',
+          lunch: [
+            { recept: 'Kip teriyaki met rijst', michael: 1, rachel: 0 },
+            { vriezer: 'Bami goreng', wie: 'rachel', porties: 1 },
+          ],
+          diner: [
+            { recept: 'Pasta pesto', michael: 1.5, rachel: 0 },
+            { elders: 'Etentje met collega\'s', wie: 'rachel', kcal: 900 },
+          ],
+        },
       ],
     },
   },
@@ -114,6 +124,16 @@ const KINDS = {
       herinneringen: [
         { soort: 'invriezen', recept: 'Chili con carne met rijst', porties: 3.25, datum: '2026-11-29', tijd: '21:00', tekst: 'Zet 3¼ porties chili in de vriezer voor woensdag' },
         { soort: 'uithalen', recept: 'Chili con carne met rijst', porties: 3.25, datum: '2026-12-01', tijd: '20:00', voor: { datum: '2026-12-02', vak: 'diner' } },
+      ],
+    },
+  },
+  vriezervoorraad: {
+    label: 'Vriezervoorraad',
+    help: 'Wat er in de vriezer ligt: gerechten (porties) en losse ingrediënten (hoeveelheid + eenheid g, ml of stuk). soort is "gerecht" (standaard) of "ingredient". kcal_per_portie en eiwit_per_portie zijn optioneel; "geschat": true als het een schatting is. Met recept (titel) of recept_id komen kcal en houdbaarheid uit het recept. ingevroren ontbreekt = vandaag; houdbaar_tot ontbreekt = ingevroren plus de vriestijd van het recept, anders 3 maanden. Zelfde naam, soort en ingevroren = bijwerken (alleen de velden die erin staan). Weghalen: zelfde naam, soort en ingevroren met "verwijderen": true.',
+    example: {
+      vriezervoorraad: [
+        { naam: 'Bami', soort: 'gerecht', porties: 4, kcal_per_portie: 550, eiwit_per_portie: 30, geschat: true, ingevroren: '2026-11-20', houdbaar_tot: '2027-02-20', recept: 'Bami goreng' },
+        { naam: 'Kipfilet', soort: 'ingredient', hoeveelheid: 400, eenheid: 'g', ingevroren: '2026-11-21' },
       ],
     },
   },
@@ -243,6 +263,9 @@ export function Importeren() {
           )}
           {result.ok && kind === 'kookplan' && (
             <Link to="/" className="mt-2 inline-block text-sm underline">Naar Home</Link>
+          )}
+          {result.ok && kind === 'vriezervoorraad' && (
+            <Link to="/vriezer" className="mt-2 inline-block text-sm underline">Naar de vriezer</Link>
           )}
           {result.ok && kind === 'vriezerplan' && (
             <Link to="/vriezer" className="mt-2 inline-block text-sm underline">Naar het vriezerplan</Link>
