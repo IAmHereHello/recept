@@ -93,3 +93,22 @@ def test_migration_failure_rolls_back(tmp_path, monkeypatch):
     assert "plan_slot_persons" not in tables
     assert con.execute("SELECT COUNT(*) FROM freezer_items").fetchone()[0] == 1
     con.close()
+
+
+def test_current_week_and_reminders_intact_after_first_sync(tmp_path, monkeypatch):
+    """Week 6-12 Dec: after migration and the first planner sync, plan slots
+    and the hand-made reminders are unchanged (only the link columns are filled)."""
+    db = _migrated(tmp_path, monkeypatch)
+    cols = ["id", "kind", "recipe_name", "date", "time", "status", "plan_date", "plan_slot", "deleted"]
+    slots_before = _dump(db, "plan_slots")
+    rem_before = _dump(db, "freezer_reminders", cols)
+    from fastapi.testclient import TestClient
+    import main
+    with TestClient(main.app) as c:
+        assert c.get("/vriezerplan").status_code == 200
+        assert c.get("/plan/2026-12-06").status_code == 200
+        koppel = c.get("/vriezerplan/koppelingen").json()
+    assert _dump(db, "plan_slots") == slots_before
+    rem_after = [r for r in _dump(db, "freezer_reminders", cols) if r["id"] in {x["id"] for x in rem_before}]
+    assert rem_after == rem_before
+    assert koppel["eerste_koppeling"]["gekoppeld"] + koppel["eerste_koppeling"]["niet_gekoppeld"] >= 1

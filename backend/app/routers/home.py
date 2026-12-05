@@ -130,11 +130,12 @@ def shopping_block(conn: Connection, today: date) -> dict:
     row = conn.execute("SELECT id FROM shopping_lists WHERE start_date = ? AND end_date = ?", (start, end)).fetchone()
     if row:
         lines = shopping.list_payload(conn, row["id"])["regels"]
-        open_count = sum(1 for l in lines if not l["afgevinkt"] and shopping._on_list(l))
+        open_count = sum(1 for l in lines if not l["afgevinkt"] and shopping._to_buy(l))
     else:
         lines = S.compute_lines(conn, start, end)
         catalog = shopping._catalog_rows(conn)
-        open_count = sum(1 for l in lines if not (catalog.get(l["catalog_id"]) or {}).get("usually_home"))
+        open_count = sum(1 for l in lines if l.get("quantity") != 0
+                         and not (catalog.get(l["catalog_id"]) or {}).get("usually_home"))
         conn.rollback()
     return {"open": open_count, "van": start, "tot": end}
 
