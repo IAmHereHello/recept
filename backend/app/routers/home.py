@@ -82,35 +82,44 @@ def fitness_block(people: list[dict], conn: Optional[Connection] = None) -> dict
 
 
 def today_menu(conn: Connection, today: date) -> dict:
+    """Today's slots. Per slot the shared dish keeps the old keys; kcal_* are
+    what that person eats in the slot (shared dish or their own: recipe,
+    freezer or an elders estimate). "gerechten"/"personen" as in the planner;
+    "totalen" per person: known, estimated and unknown (meals.day_totals)."""
+    from app import meals
     ws = planner.week_start_of(today)
     day = planner.get_week_data(conn, ws)[planner.day_key(today)]
-    kcal = {r["id"]: r["kcal_per_portion"] for r in conn.execute("SELECT id, kcal_per_portion FROM recipes")}
+    iso = today.isoformat()
+    day_meals = meals.slot_meals(conn, iso, iso)
     slots = []
     totals = {"kcal_michael": 0, "kcal_rachel": 0, "onvolledig": False}
     for slot in planner.SLOTS:
         e = day[slot]
-        if not e or not e.get("recipe_id"):
+        if not e or not (e.get("recipe_id") or e.get("gerechten")):
             continue  # empty slots (also a slot with only side dishes) are left out
-        k = kcal.get(e["recipe_id"])
         pm, pr = e["portions_michael"], e["portions_rachel"]
         item = {
-            "vak": slot, "recept_id": e["recipe_id"], "recept": e["recipe_name"],
+            "vak": slot, "recept_id": e["recipe_id"], "recept": e.get("naam") or e["recipe_name"],
             "porties_michael": pm, "porties_rachel": pr,
             "bijgerechten": [s["recipe_name"] for s in e["sides"]],
-            "kcal_michael": round(k * pm) if k is not None else None,
-            "kcal_rachel": round(k * pr) if k is not None else None,
             "uit_vriezer": bool(e.get("freezer_item_id")),
+            "gerechten": e.get("gerechten", []), "personen": e.get("personen"),
         }
         for who in PEOPLE:
-            v = item[f"kcal_{who}"]
-            if v is None:
-                # A person with 0 portions eats nothing of it: nothing is missing.
-                if (pm if who == "michael" else pr):
-                    totals["onvolledig"] = True
+            mine = [m for m in day_meals if m["slot"] == slot and m["person"] == who]
+            if any(m["kcal"] is None for m in mine):
+                item[f"kcal_{who}"] = None
+                totals["onvolledig"] = True
             else:
+                v = round(sum(m["kcal"] for m in mine))
+                item[f"kcal_{who}"] = v
                 totals[f"kcal_{who}"] += v
         slots.append(item)
-    return {"datum": today.isoformat(), "vakken": slots, "totaal": totals if slots else None}
+    out = {"datum": iso, "vakken": slots, "totaal": totals if slots else None}
+    t = meals.day_totals(day_meals)
+    t["tekst"] = meals.totals_text(t) if day_meals else ""
+    out["totalen"] = t
+    return out
 
 
 def shopping_block(conn: Connection, today: date) -> dict:
