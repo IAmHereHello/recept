@@ -203,6 +203,19 @@ def take_out(item_id: int, payload: dict = Body(...), conn: Connection = Depends
     return _item_payload(conn, item_id)
 
 
+@router.post("/voorraad/{item_id:int}/afboeken")
+def book_out_meal(item_id: int, payload: dict = Body(...), conn: Connection = Depends(get_db)):
+    """A planned freezer meal was eaten (or taken out) early: book what the
+    plan reserved for {"datum", "vak"} out now (the daily booking skips it)."""
+    _row(conn, item_id)
+    iso, slot = payload.get("datum"), payload.get("vak")
+    if slot not in meals.SLOTS or not isinstance(iso, str):
+        raise HTTPException(400, "datum en vak zijn nodig")
+    n = meals.book_out_meal(conn, item_id, iso, slot)
+    conn.commit()
+    return {**_item_payload(conn, item_id), "afgeboekt": n}
+
+
 @router.get("/geschiedenis")
 def history(dagen: int = 30, conn: Connection = Depends(get_db)):
     from datetime import timedelta

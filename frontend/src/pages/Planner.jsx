@@ -5,8 +5,9 @@ import { HealthBadge } from '../components/HealthBadge'
 import { PlanConflictDialog } from '../components/PlanConflictDialog'
 import { PlannerCookList } from '../components/CookPlan'
 import { getUser } from '../lib/user'
+import { PersonSheet, SlotDishes, hasDeviation, fmtNum } from '../components/SlotPersons'
 import {
-  ChevronLeft, ChevronRight, CookingPot, Sparkles, Lock, Unlock, ShoppingCart, X, ChefHat, Snowflake, RefreshCw, CalendarPlus, Heart, Upload, BookOpen
+  ChevronLeft, ChevronRight, CookingPot, Sparkles, Lock, Unlock, ShoppingCart, X, ChefHat, Snowflake, RefreshCw, CalendarPlus, Heart, Upload, BookOpen, Users
 } from 'lucide-react'
 
 // A planning week runs Sunday through Saturday.
@@ -63,7 +64,8 @@ export function Planner() {
   const [vegOnly, setVegOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
-  const [freezerConsumeTarget, setFreezerConsumeTarget] = useState(null) // { day, slot, freezerItemId, portions }
+  const [personTarget, setPersonTarget] = useState(null) // { day, slot }
+  const [freezerStock, setFreezerStock] = useState(null) // freezer dishes for the picker
   const [planConflict, setPlanConflict] = useState(null)
   const [cookPlan, setCookPlan] = useState([])
   const me = getUser()
@@ -174,7 +176,7 @@ export function Planner() {
 
   async function toggleLock(day, slot) {
     const entry = slotEntry(day, slot)
-    if (!entry?.recipe_id) return
+    if (!entry?.recipe_id && !entry?.freezer_item_id) return
     await api.setSlot(weekStart, day, slot, bodyFor(entry, { locked: !entry.locked }))
     setSlotState(day, slot, { ...entry, locked: !entry.locked })
   }
@@ -188,14 +190,29 @@ export function Planner() {
     const entry = slotEntry(day, slot)
     const body = bodyFor(entry, { recipe_id: recipe.id, locked: false, freezer_item_id: null })
     await api.setSlot(weekStart, day, slot, body)
-    setSlotState(day, slot, { ...body, recipe_name: recipe.name, sides: entry?.sides || [] })
     setPicker(null)
+    if (hasDeviation(entry)) return refetchWeek()
+    setSlotState(day, slot, { ...body, recipe_name: recipe.name, sides: entry?.sides || [] })
+  }
+
+  // A freezer stock dish for both (shared), without a stand-in recipe.
+  async function pickFreezer(day, slot, item) {
+    const entry = slotEntry(day, slot)
+    const body = bodyFor(entry, { recipe_id: item.recept_id ?? null, locked: false, freezer_item_id: item.id })
+    await api.setSlot(weekStart, day, slot, body)
+    setPicker(null)
+    await refetchWeek()
+  }
+
+  function openFreezerPicker() {
+    setPicker(p => ({ ...p, mode: 'freezer' }))
+    api.getFreezerStock().then(s => setFreezerStock(s.gerechten || [])).catch(() => setFreezerStock([]))
   }
 
   async function changePortion(day, slot, who, value) {
     const entry = slotEntry(day, slot)
     const n = Number(String(value).replace(',', '.'))
-    if (!entry?.recipe_id || !Number.isFinite(n) || n < 0 || n > 20) return
+    if ((!entry?.recipe_id && !entry?.freezer_item_id) || !Number.isFinite(n) || n < 0 || n > 20) return
     const key = who === 'michael' ? 'portions_michael' : 'portions_rachel'
     if (entry[key] === n) return
     await api.setSlot(weekStart, day, slot, bodyFor(entry, { [key]: n }))
@@ -216,19 +233,15 @@ export function Planner() {
     await api.removeSideDish(weekStart, day, slot, recipeId)
     const entry = slotEntry(day, slot)
     const sides = (entry?.sides || []).filter(s => s.recipe_id !== recipeId)
-    setSlotState(day, slot, !entry?.recipe_id && sides.length === 0 ? null : { ...entry, sides })
+    setSlotState(day, slot, !entry?.recipe_id && !entry?.freezer_item_id && !hasDeviation(entry) && sides.length === 0
+      ? null : { ...entry, sides })
   }
 
-  async function submitFreezerConsume() {
-    const portions = Number(freezerConsumeTarget.portions)
-    if (!portions || portions <= 0) return
-    const { day, slot, freezerItemId } = freezerConsumeTarget
-    const updated = await api.consumeFreezerItem(freezerItemId, { portions })
-    const entry = slotEntry(day, slot)
-    setSlotState(day, slot, updated
-      ? { ...entry, freezer: { portions_remaining: updated.portions_remaining, portions_total: updated.portions_total, expires_at: updated.expires_at } }
-      : { ...entry, freezer_item_id: null, freezer: null })
-    setFreezerConsumeTarget(null)
+  // Eaten now: book what the plan reserved for this meal out of the stock
+  // (otherwise that happens automatically after the day).
+  async function freezerEaten(day, slot, entry) {
+    await api.bookOutFreezerMeal(entry.freezer_item_id, dayISO(weekDate, day), slot)
+    await refetchWeek()
   }
 
   function selectPickerRecipe(r) {
@@ -256,7 +269,7 @@ export function Planner() {
     return Number((b.tags || []).includes(slot)) - Number((a.tags || []).includes(slot))
   })
 
-  const PICKER_TITLE = { side: 'Kies bijgerecht', log: 'Wat hebben jullie gegeten?', main: 'Kies gerecht' }
+  const PICKER_TITLE = { side: 'Kies bijgerecht', log: 'Wat hebben jullie gegeten?', main: 'Kies gerecht', freezer: 'Uit de vriezer' }
   const pickerTitle = (p) => p.mode === 'main' && p.slot !== 'diner' ? `Kies ${SLOT_LABELS[p.slot].toLowerCase()}` : (PICKER_TITLE[p.mode] || 'Kies gerecht')
   const gradeFor = (recipeId) => recipes.find(r => r.id === recipeId)?.health_grade
 
@@ -363,6 +376,9 @@ export function Planner() {
                     {new Date(`${iso}T12:00:00`).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}
                   </span>
                 </div>
+                {plan?.[day]?.totalen?.tekst && (
+                  <div className="text-[11px] text-gray-400 mb-1" data-testid={`totals-${day}`}>{plan[day].totalen.tekst}</div>
+                )}
                 <div className="divide-y divide-gray-50">
                   {SLOTS.map(slot => (
                     <SlotRow
@@ -381,10 +397,8 @@ export function Planner() {
                       onApplySuggestion={() => applySuggestion(day)}
                       onRerollDay={() => rerollDay(day)}
                       onRemoveSide={(rid) => removeSide(day, slot, rid)}
-                      onFreezerEaten={(entry) => setFreezerConsumeTarget({
-                        day, slot, freezerItemId: entry.freezer_item_id,
-                        portions: String(entry.freezer.portions_remaining),
-                      })}
+                      onFreezerEaten={(entry) => freezerEaten(day, slot, entry)}
+                      onPersons={() => setPersonTarget({ day, slot })}
                     />
                   ))}
                 </div>
@@ -404,6 +418,27 @@ export function Planner() {
               </h3>
               <button onClick={() => setPicker(null)}><X size={20} className="text-gray-500" /></button>
             </div>
+            {picker.mode === 'main' && (
+              <button onClick={openFreezerPicker}
+                className="flex items-center gap-1.5 self-start text-xs text-sky-700 bg-sky-50 px-2.5 py-1 rounded-full mb-2">
+                <Snowflake size={12} /> Uit de vriezer
+              </button>
+            )}
+            {picker.mode === 'freezer' ? (
+              <div className="overflow-y-auto flex-1 space-y-1" data-testid="freezer-picker">
+                {freezerStock === null && <p className="text-sm text-gray-400">Laden...</p>}
+                {freezerStock?.length === 0 && <p className="text-sm text-gray-400">Geen gerechten in de vriezer.</p>}
+                {(freezerStock || []).map(i => (
+                  <button key={i.id} onClick={() => pickFreezer(picker.day, picker.slot, i)}
+                    className="w-full flex items-center justify-between gap-3 p-2 rounded-lg hover:bg-sky-50 text-left">
+                    <span className="text-sm font-medium text-gray-900 flex items-center gap-1.5">
+                      <Snowflake size={12} className="text-sky-500" /> {i.naam}
+                    </span>
+                    <span className="text-xs text-gray-500">nog {fmtNum(i.vrij)} vrij</span>
+                  </button>
+                ))}
+              </div>
+            ) : (<>
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
@@ -431,34 +466,22 @@ export function Planner() {
                 </button>
               ))}
             </div>
+            </>)}
           </div>
         </div>
       )}
 
-      {freezerConsumeTarget && (
-        <div className="fixed inset-0 bg-black/40 z-[60] flex items-end">
-          <div className="bg-white w-full max-w-lg mx-auto rounded-t-2xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-semibold text-gray-900">Uit de vriezer gegeten</h3>
-              <button onClick={() => setFreezerConsumeTarget(null)}><X size={20} className="text-gray-500" /></button>
-            </div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Aantal porties</label>
-            <input
-              type="number" min="1"
-              value={freezerConsumeTarget.portions}
-              onChange={e => setFreezerConsumeTarget(c => ({ ...c, portions: e.target.value }))}
-              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm mb-3 focus:outline-none focus:ring-2 focus:ring-sky-500"
-              autoFocus
-            />
-            <button
-              onClick={submitFreezerConsume}
-              disabled={!freezerConsumeTarget.portions}
-              className="w-full bg-sky-600 text-white py-2.5 rounded-xl text-sm font-medium hover:bg-sky-700 disabled:opacity-50 transition"
-            >
-              Bevestigen
-            </button>
-          </div>
-        </div>
+      {personTarget && (
+        <PersonSheet
+          weekStart={weekStart}
+          day={personTarget.day}
+          slot={personTarget.slot}
+          title={`${DAY_LABELS[personTarget.day].toLowerCase()} ${SLOT_LABELS[personTarget.slot].toLowerCase()}`}
+          entry={slotEntry(personTarget.day, personTarget.slot)}
+          recipes={recipes}
+          onClose={() => setPersonTarget(null)}
+          onSaved={async () => { setPersonTarget(null); await refetchWeek() }}
+        />
       )}
 
       <PlanConflictDialog
@@ -492,10 +515,13 @@ function PortionInput({ label, value, onCommit, disabled }) {
 
 function SlotRow({
   day, slot, entry, isPast, suggestion, recipeName, grade,
-  onPick, onLock, onClear, onPortion, onApplySuggestion, onRerollDay, onRemoveSide, onFreezerEaten,
+  onPick, onLock, onClear, onPortion, onApplySuggestion, onRerollDay, onRemoveSide, onFreezerEaten, onPersons,
 }) {
   const recipeId = entry?.recipe_id
-  const name = recipeId ? recipeName(recipeId) || entry?.recipe_name || '...' : null
+  const name = recipeId
+    ? recipeName(recipeId) || entry?.recipe_name || '...'
+    : (entry?.freezer_item_id ? entry?.naam || entry?.freezer?.name || 'Uit de vriezer' : null)
+  const deviation = hasDeviation(entry)
   const isDinner = slot === 'diner'
   return (
     <div className="py-1.5" data-testid={`slot-${day}-${slot}`}>
@@ -503,13 +529,22 @@ function SlotRow({
         <span className="text-[11px] font-medium text-gray-400 w-14 shrink-0">{SLOT_LABELS[slot]}</span>
         {name ? (
           <>
-            <Link to={`/recipes/${recipeId}`} className="text-sm font-medium text-gray-900 hover:text-green-600 flex-1 min-w-0 truncate">
-              {name}
-            </Link>
-            <HealthBadge grade={grade(recipeId)} />
+            {recipeId ? (
+              <Link to={`/recipes/${recipeId}`} className="text-sm font-medium text-gray-900 hover:text-green-600 flex-1 min-w-0 truncate">
+                {name}
+              </Link>
+            ) : (
+              <span className="text-sm font-medium text-gray-900 flex-1 min-w-0 truncate flex items-center gap-1">
+                <Snowflake size={12} className="text-sky-500 shrink-0" /> {name}
+              </span>
+            )}
+            {recipeId && <HealthBadge grade={grade(recipeId)} />}
             {Boolean(entry?.locked) && <Lock size={12} className="text-green-600" />}
             {!isPast && (
               <>
+                <button onClick={onPersons} className={`p-1 hover:text-green-600 ${deviation ? 'text-green-600' : 'text-gray-400'}`} title="Per persoon" aria-label="Per persoon">
+                  <Users size={12} />
+                </button>
                 <button onClick={onLock} className="p-1 text-gray-400 hover:text-gray-600" title={entry?.locked ? 'Losmaken' : 'Vastzetten'}>
                   {entry?.locked ? <Lock size={12} /> : <Unlock size={12} />}
                 </button>
@@ -533,6 +568,14 @@ function SlotRow({
             <button onClick={() => onPick('main')} className="text-sm text-gray-400 hover:text-green-600 transition">
               {isDinner ? '+ Kies gerecht' : '+ Kies'}
             </button>
+            <button onClick={onPersons} className={`p-1 hover:text-green-600 ${deviation ? 'text-green-600' : 'text-gray-300'}`} title="Per persoon" aria-label="Per persoon">
+              <Users size={12} />
+            </button>
+            {deviation && !isPast && (
+              <button onClick={onClear} className="p-1 text-gray-400 hover:text-red-500" title="Leegmaken">
+                <X size={12} />
+              </button>
+            )}
             {suggestion && !entry?.locked && (
               <button
                 onClick={onApplySuggestion}
@@ -563,11 +606,16 @@ function SlotRow({
         </div>
       )}
 
+      <SlotDishes entry={entry} />
+
       {entry?.freezer_item_id && entry?.freezer && (
         <div className="flex items-center gap-2 mt-1.5 ml-16">
           <span className="flex items-center gap-1 text-xs text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full">
             <Snowflake size={10} /> Uit de vriezer
           </span>
+          {entry.freezer.portions_remaining != null && (
+            <span className="text-[11px] text-gray-400">nog {fmtNum(entry.freezer.portions_remaining)} in de vriezer</span>
+          )}
           {!isPast && (
             <button onClick={() => onFreezerEaten(entry)} className="text-xs text-sky-600 hover:text-sky-700 font-medium">
               Gegeten

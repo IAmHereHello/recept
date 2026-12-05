@@ -18,6 +18,9 @@ vi.mock('../lib/api', () => ({
     addSideDish: vi.fn(),
     removeSideDish: vi.fn(),
     consumeFreezerItem: vi.fn(),
+    bookOutFreezerMeal: vi.fn(),
+    setSlotPerson: vi.fn(),
+    getFreezerStock: vi.fn(),
     logMeal: vi.fn(),
   },
 }))
@@ -268,7 +271,9 @@ describe('Planner freezer integration', () => {
     expect(await screen.findByText('Uit de vriezer')).toBeInTheDocument()
   })
 
-  it('shows the "Gegeten" action for a freezer-linked day and consumes portions on confirm', async () => {
+  it('"Gegeten" on a freezer-linked day books that planned meal out of the stock', async () => {
+    // Since the freezer stock model the plan reserves the portions; "Gegeten"
+    // books exactly that meal out now instead of a free portion count.
     const user = userEvent.setup()
     api.getWeek.mockResolvedValue(makeWeek({
       mon: {
@@ -276,19 +281,15 @@ describe('Planner freezer integration', () => {
         freezer: { portions_remaining: 2, portions_total: 3, expires_at: '2026-01-15' },
       },
     }))
-    api.consumeFreezerItem.mockResolvedValue(null) // fully consumed
+    api.bookOutFreezerMeal.mockResolvedValue({ afgeboekt: 2 })
     renderPlanner()
     await screen.findByText('Uit de vriezer')
 
     await user.click(screen.getByText('Gegeten'))
-    const input = screen.getByRole('spinbutton')
-    expect(input).toHaveValue(2) // prefilled with portions_remaining
-    await user.click(screen.getByRole('button', { name: 'Bevestigen' }))
-
     await waitFor(() => {
-      expect(api.consumeFreezerItem).toHaveBeenCalledWith(99, { portions: 2 })
+      expect(api.bookOutFreezerMeal).toHaveBeenCalledWith(99, '2026-01-05', 'diner')
     })
-    await waitFor(() => expect(screen.queryByText('Uit de vriezer')).not.toBeInTheDocument())
+    expect(api.getWeek).toHaveBeenCalledTimes(2)
   })
 
   it('regression: toggling lock on a freezer-linked day preserves freezer_item_id', async () => {
@@ -452,5 +453,71 @@ describe('Planner kookplan', () => {
     expect(screen.getByText('Koken: Chili (10 porties)')).toBeInTheDocument()
     expect(screen.getByText('Vanavond eten: M 1¾ · R 1½ · Over: ¼')).toBeInTheDocument()
     expect(api.getCookPlan).toHaveBeenCalledWith('2026-11-29', '2026-12-05')
+  })
+})
+
+describe('Planner per person and freezer stock', () => {
+  afterEach(() => vi.useRealTimers())
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-01-04T09:00:00'))
+    vi.clearAllMocks()
+    api.getRecipes.mockResolvedValue([{ id: 1, name: 'Pasta' }, { id: 2, name: 'Salade' }])
+  })
+
+  it('shows two dishes in one slot stacked with names, and the day totals', async () => {
+    const week = makeWeek({
+      mon: {
+        recipe_id: 1, recipe_name: 'Pasta', naam: 'Pasta', portions_michael: 1.5, portions_rachel: 0, locked: false,
+        freezer_item_id: null, sides: [],
+        personen: { michael: null, rachel: { soort: 'elders', naam: 'Uit eten', label: 'Uit eten', kcal: 900 } },
+        gerechten: [
+          { soort: 'recept', naam: 'Pasta', michael: 1.5, rachel: 0, personen: ['michael'] },
+          { soort: 'elders', naam: 'Uit eten', michael: 0, rachel: 0, personen: ['rachel'], kcal_rachel: 900 },
+        ],
+      },
+    })
+    week.mon.totalen = { tekst: 'Michael 900 kcal · Rachel 0 + ca. 900 geschat' }
+    api.getWeek.mockResolvedValue(week)
+    renderPlanner()
+    const dishes = await screen.findByTestId('slot-dishes')
+    expect(within(dishes).getByText('Michael 1,5')).toBeInTheDocument()
+    expect(within(dishes).getByText('Elders: Uit eten')).toBeInTheDocument()
+    expect(within(dishes).getByText('ca. 900 kcal')).toBeInTheDocument()
+    expect(screen.getByTestId('totals-mon')).toHaveTextContent('Rachel 0 + ca. 900 geschat')
+  })
+
+  it('sets eating elsewhere for one person from the per-person sheet', async () => {
+    const user = userEvent.setup()
+    api.getWeek.mockResolvedValue(makeWeek({
+      mon: { recipe_id: 1, recipe_name: 'Pasta', portions_michael: 1, portions_rachel: 1, locked: false,
+             freezer_item_id: null, sides: [], personen: { michael: null, rachel: null }, gerechten: [] },
+    }))
+    api.setSlotPerson.mockResolvedValue({})
+    renderPlanner()
+    const slot = await screen.findByTestId('slot-mon-diner')
+    await user.click(within(slot).getByRole('button', { name: 'Per persoon' }))
+    const rachel = screen.getByTestId('person-rachel')
+    await user.click(within(rachel).getByRole('button', { name: 'Elders' }))
+    await user.type(within(rachel).getByLabelText('Waar Rachel'), 'Etentje')
+    await user.type(within(rachel).getByLabelText('Kcal Rachel'), '900')
+    await user.click(screen.getByRole('button', { name: 'Opslaan' }))
+    await waitFor(() => expect(api.setSlotPerson).toHaveBeenCalledTimes(1))
+    expect(api.setSlotPerson).toHaveBeenCalledWith('2026-01-04', 'mon', 'diner', 'rachel',
+      { soort: 'elders', porties: 1, label: 'Etentje', kcal: 900 })
+  })
+
+  it('plans a freezer stock dish without recipe for both', async () => {
+    const user = userEvent.setup()
+    api.getWeek.mockResolvedValue(EMPTY_WEEK)
+    api.getFreezerStock.mockResolvedValue({ gerechten: [{ id: 5, naam: 'Bami', recept_id: null, vrij: 3 }], ingredienten: [] })
+    api.setSlot.mockResolvedValue({})
+    renderPlanner()
+    const slot = await screen.findByTestId('slot-tue-diner')
+    await user.click(within(slot).getByText('+ Kies gerecht'))
+    await user.click(screen.getByRole('button', { name: /Uit de vriezer/ }))
+    await user.click(await screen.findByText('Bami'))
+    await waitFor(() => expect(api.setSlot).toHaveBeenCalledWith('2026-01-04', 'tue', 'diner',
+      expect.objectContaining({ recipe_id: null, freezer_item_id: 5 })))
   })
 })

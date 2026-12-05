@@ -417,3 +417,13 @@ def test_kookplan_two_recipes_in_one_slot(client, clock, db):
         assert info["source"] == "kookplan"
         assert beoordelen.person_moments(info, eater)[0] == ("2026-12-07", "lunch")
         assert beoordelen.person_moments(info, other) == []
+
+
+def test_planner_eaten_button_books_out_once(client, clock):
+    bami = add_stock(client)
+    client.put(f"/plan/{WEEK}/sun/diner", json={"freezer_item_id": bami["id"]})
+    r = client.post(f"/freezer/voorraad/{bami['id']}/afboeken", json={"datum": "2026-12-06", "vak": "diner"})
+    assert r.json()["afgeboekt"] == 2 and r.json()["hoeveelheid"] == 2
+    clock["now"] = datetime(2026, 12, 7, 1, 0)
+    tick()
+    assert client.get(f"/freezer/voorraad/{bami['id']}").json()["hoeveelheid"] == 2

@@ -33,6 +33,8 @@ export const api = {
   createRecipe: (data) => req('POST', '/recipes/', data),
   updateRecipe: (id, data) => req('PUT', `/recipes/${id}`, data),
   deleteRecipe: (id) => req('DELETE', `/recipes/${id}`),
+  archiveRecipe: (id) => req('POST', `/recipes/${id}/archive`),
+  unarchiveRecipe: (id) => req('POST', `/recipes/${id}/unarchive`),
   healthReview: (id) => req('POST', `/recipes/${id}/health-review`),
   healthReviewBulk: () => req('POST', '/recipes/health-review/bulk'),
   uploadRecipeImage: (file) => {
@@ -79,6 +81,8 @@ export const api = {
     req('POST', `/plan/suggest/${weekStart}/${day}?vegetarian_only=${vegetarianOnly}`, { exclude_recipe_ids: excludeRecipeIds }),
   setSlot: (weekStart, day, slot, data) => req('PUT', `/plan/${weekStart}/${day}/${slot}`, data),
   clearSlot: (weekStart, day, slot) => req('DELETE', `/plan/${weekStart}/${day}/${slot}`),
+  // What one person eats in a slot: { soort: gedeeld|niets|recept|vriezer|elders, recept_id, vriezer_id, porties, label, kcal }
+  setSlotPerson: (weekStart, day, slot, person, data) => req('PUT', `/plan/${weekStart}/${day}/${slot}/persoon/${person}`, data),
   getGroceries: (weekStart) => req('POST', '/plan/grocery', { week_start: weekStart }),
   addSideDish: (weekStart, day, slot, recipeId) => req('POST', `/plan/${weekStart}/${day}/${slot}/sides`, { recipe_id: recipeId }),
   removeSideDish: (weekStart, day, slot, recipeId) => req('DELETE', `/plan/${weekStart}/${day}/${slot}/sides/${recipeId}`),
@@ -101,6 +105,15 @@ export const api = {
   consumeFreezerItem: (id, data) => req('POST', `/freezer/${id}/consume`, data),
   setFreezerItemExpiry: (id, data) => req('POST', `/freezer/${id}/expires`, data),
   deleteFreezerItem: (id) => req('DELETE', `/freezer/${id}`),
+  // Vriezervoorraad (dishes and loose ingredients, reserved / free, history)
+  getFreezerStock: () => req('GET', '/freezer/voorraad'),
+  getFreezerStockItem: (id) => req('GET', `/freezer/voorraad/${id}`),
+  addFreezerStock: (data) => req('POST', '/freezer/voorraad', data),
+  updateFreezerStock: (id, data) => req('PUT', `/freezer/voorraad/${id}`, data),
+  deleteFreezerStock: (id) => req('DELETE', `/freezer/voorraad/${id}`),
+  takeOutFreezerStock: (id, hoeveelheid, persoon) => req('POST', `/freezer/voorraad/${id}/uithalen`, { hoeveelheid, persoon }),
+  bookOutFreezerMeal: (id, datum, vak) => req('POST', `/freezer/voorraad/${id}/afboeken`, { datum, vak }),
+  getFreezerHistory: (dagen = 30) => req('GET', `/freezer/geschiedenis?dagen=${dagen}`),
 
   // Vriezerplan (freezer reminders) and push notifications
   getFreezerPlan: () => req('GET', '/vriezerplan'),
@@ -126,6 +139,9 @@ export const api = {
   },
   rateRequest: (id, sterren) => req('POST', `/beoordelen/${id}/sterren`, { sterren }),
   notEaten: (id) => req('POST', `/beoordelen/${id}/niet-gegeten`),
+  getQuickRatings: (persoon) => req('GET', `/beoordelen/snel?persoon=${persoon}`),
+  quickRate: (data) => req('POST', '/beoordelen/snel', data),
+  hideQuickRating: (persoon, vak, datum) => req('POST', '/beoordelen/snel/verbergen', { persoon, vak, datum }),
 
   // Kookplan (cook / prep moments)
   getCookPlan: (van, tot) => req('GET', `/kookplan?van=${van}&tot=${tot}`),
