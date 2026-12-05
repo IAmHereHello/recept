@@ -147,10 +147,16 @@ def list_recipes(
     advent: bool | None = None,
     freezable: bool | None = None,
     tag: str | None = None,
+    archived: bool = False,
+    include_archived: bool = False,
     conn: Connection = Depends(get_db),
 ):
+    # Archived recipes (e.g. old "(uit de vriezer)" stand-ins) are hidden by
+    # default; archived=true lists only those, include_archived=true all.
     query = "SELECT id FROM recipes WHERE 1=1"
     params: list = []
+    if not include_archived:
+        query += " AND archived_at IS NOT NULL" if archived else " AND archived_at IS NULL"
     if tag:
         query += " AND id IN (SELECT recipe_id FROM recipe_tags WHERE tag = ?)"
         params.append(normalize_tag(tag))
@@ -284,6 +290,24 @@ def delete_recipe(recipe_id: int, conn: Connection = Depends(get_db)):
     image_path = recipe.get("image_path")
     if image_path and image_path.startswith("/uploads/"):
         (UPLOAD_DIR / Path(image_path).name).unlink(missing_ok=True)
+
+
+@router.post("/{recipe_id}/archive", response_model=RecipeOut)
+def archive_recipe(recipe_id: int, conn: Connection = Depends(get_db)):
+    """Hide a recipe from lists, pickers and suggestions. Ratings, history,
+    planned slots and freezer links stay."""
+    _fetch_recipe(conn, recipe_id)
+    conn.execute("UPDATE recipes SET archived_at = COALESCE(archived_at, ?) WHERE id = ?", (_now(), recipe_id))
+    conn.commit()
+    return _fetch_recipe(conn, recipe_id)
+
+
+@router.post("/{recipe_id}/unarchive", response_model=RecipeOut)
+def unarchive_recipe(recipe_id: int, conn: Connection = Depends(get_db)):
+    _fetch_recipe(conn, recipe_id)
+    conn.execute("UPDATE recipes SET archived_at = NULL WHERE id = ?", (recipe_id,))
+    conn.commit()
+    return _fetch_recipe(conn, recipe_id)
 
 
 @router.post("/health-review/bulk")

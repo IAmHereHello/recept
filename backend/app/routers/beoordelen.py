@@ -186,8 +186,9 @@ def _cook_plan_item(conn: Connection, s, start_d: date):
 def _planner_slot_on(conn: Connection, recipe_id: int, d: str) -> Optional[str]:
     rows = [r["slot"] for r in conn.execute(
         """SELECT slot FROM plan_slots WHERE date = ? AND recipe_id = ?
-           UNION SELECT slot FROM plan_slot_sides WHERE date = ? AND recipe_id = ?""",
-        (d, recipe_id, d, recipe_id))]
+           UNION SELECT slot FROM plan_slot_sides WHERE date = ? AND recipe_id = ?
+           UNION SELECT slot FROM plan_slot_persons WHERE date = ? AND recipe_id = ? AND kind = 'recept'""",
+        (d, recipe_id, d, recipe_id, d, recipe_id))]
     return min(rows, key=lambda x: SLOT_ORDER[x]) if rows else None
 
 
@@ -217,8 +218,19 @@ def planner_moments(conn: Connection, s, start_d: date, start_t: Optional[time],
            UNION ALL
            SELECT ps.date, ps.slot, ps.portions_michael, ps.portions_rachel, 1
            FROM plan_slots ps JOIN freezer_items fi ON fi.id = ps.freezer_item_id
-           WHERE fi.cook_session_id = ? AND ps.date >= ?""",
+           WHERE fi.cook_session_id = ? AND ps.date >= ?
+           UNION ALL
+           SELECT psp.date, psp.slot,
+                  CASE psp.person WHEN 'michael' THEN psp.portions ELSE 0 END,
+                  CASE psp.person WHEN 'rachel' THEN psp.portions ELSE 0 END,
+                  CASE WHEN fi.cook_session_id = ? THEN 1 ELSE 0 END
+           FROM plan_slot_persons psp LEFT JOIN freezer_items fi ON fi.id = psp.freezer_item_id
+           WHERE ((psp.kind = 'recept' AND psp.recipe_id = ? AND psp.date BETWEEN ? AND ?)
+               OR (psp.kind = 'vriezer' AND fi.recipe_id = ? AND psp.date BETWEEN ? AND ?)
+               OR (psp.kind = 'vriezer' AND fi.cook_session_id = ? AND psp.date >= ?))""",
         (s["recipe_id"], start_d.isoformat(), end, s["recipe_id"], start_d.isoformat(), end,
+         s["id"], start_d.isoformat(),
+         s["id"], s["recipe_id"], start_d.isoformat(), end, s["recipe_id"], start_d.isoformat(), end,
          s["id"], start_d.isoformat())).fetchall()
     for r in rows:
         if not _slot_after_start(r["slot"], r["date"], start_d, start_t, times):
@@ -226,9 +238,10 @@ def planner_moments(conn: Connection, s, start_d: date, start_t: Optional[time],
         if not r["linked"] and stop and r["date"] >= stop:
             continue
         key = (r["date"], r["slot"])
-        if key not in found:
-            found[key] = {"date": r["date"], "slot": r["slot"], "michael": r["michael"] or 0,
-                          "rachel": r["rachel"] or 0}
+        cur = found.setdefault(key, {"date": r["date"], "slot": r["slot"], "michael": 0, "rachel": 0})
+        # Shared dish and a person's own row can both point here: per person the largest counts.
+        cur["michael"] = max(cur["michael"], r["michael"] or 0)
+        cur["rachel"] = max(cur["rachel"], r["rachel"] or 0)
     return sorted(found.values(), key=lambda m: (m["date"], SLOT_ORDER[m["slot"]]))
 
 
@@ -373,7 +386,7 @@ def sync(conn: Connection) -> None:
     rows = conn.execute(
         """SELECT rr.* FROM rating_requests rr JOIN cook_sessions cs ON cs.id = rr.cook_session_id
            WHERE rr.status IN ('open', 'niet_van_toepassing') AND rr.legacy = 0 AND rr.pushed_at IS NULL
-             AND rr.answered_at IS NULL AND COALESCE(rr.reason, '') != 'kok_zonder_kookmodus'
+             AND rr.answered_at IS NULL AND COALESCE(rr.reason, '') NOT IN ('kok_zonder_kookmodus', 'snel_beoordelen')
              AND (rr.due_at IS NULL OR rr.due_at > ?) AND substr(cs.cooked_at, 1, 10) >= ?
            ORDER BY rr.cook_session_id, rr.person""", (stamp, recent)).fetchall()
     cache: dict[int, tuple] = {}
@@ -669,9 +682,173 @@ def planned_elsewhere(conn: Connection, recipe_id: int, d: date, days: int) -> b
     end = (d + timedelta(days=days)).isoformat()
     if conn.execute(
             """SELECT 1 FROM plan_slots WHERE recipe_id = ? AND date BETWEEN ? AND ?
-               UNION SELECT 1 FROM plan_slot_sides WHERE recipe_id = ? AND date BETWEEN ? AND ?""",
-            (recipe_id, d.isoformat(), end, recipe_id, d.isoformat(), end)).fetchone():
+               UNION SELECT 1 FROM plan_slot_sides WHERE recipe_id = ? AND date BETWEEN ? AND ?
+               UNION SELECT 1 FROM plan_slot_persons WHERE recipe_id = ? AND date BETWEEN ? AND ?""",
+            (recipe_id, d.isoformat(), end, recipe_id, d.isoformat(), end,
+             recipe_id, d.isoformat(), end)).fetchone():
         return True
     return conn.execute("SELECT 1 FROM cook_plan_items WHERE recipe_id = ? AND date = ?",
                         (recipe_id, d.isoformat())).fetchone() is not None
 
+
+
+# ---------------------------------------------------------------- snel beoordelen
+
+QUICK_SLOTS = ("ontbijt", "lunch", "snack")
+HIDE_PREFIX = "snel_verborgen:"
+HIDE_KEEP_DAYS = 7
+
+
+def _sessions_on(conn: Connection, recipe_id: int, iso: str) -> list:
+    """Finished or not, cook sessions of a recipe whose local date is iso (newest first)."""
+    rows = conn.execute("SELECT * FROM cook_sessions WHERE recipe_id = ? ORDER BY id DESC", (recipe_id,)).fetchall()
+    return [r for r in rows if (local_stamp(r["cooked_at"]) or "")[:10] == iso]
+
+
+def _rating_on(conn: Connection, recipe_id: int, iso: str, person: str) -> Optional[float]:
+    for s in _sessions_on(conn, recipe_id, iso):
+        r = conn.execute("SELECT stars FROM ratings WHERE cook_session_id = ? AND user = ?", (s["id"], person)).fetchone()
+        if r:
+            return r["stars"]
+    return None
+
+
+def quick_items(conn: Connection, person: str, iso: Optional[str] = None) -> list[dict]:
+    """Today's planned ontbijt/lunch/snack dishes of this person whose ask
+    time passed, not hidden, not rated today and not asked by the normal
+    rating flow for that moment. Diner is never in here."""
+    from app import meals
+    now = _now()
+    iso = iso or now.date().isoformat()
+    times = ask_times(conn)
+    hidden = {r[0] for r in conn.execute("SELECT key FROM app_settings WHERE key LIKE ?",
+                                         (f"{HIDE_PREFIX}{person}:{iso}:%",))}
+    items = {r["id"]: r["recipe_id"] for r in conn.execute("SELECT id, recipe_id FROM freezer_items")}
+    out, seen = [], set()
+    for m in meals.slot_meals(conn, iso, iso):
+        slot = m["slot"]
+        if m["person"] != person or slot not in QUICK_SLOTS or m["kind"] == "elders":
+            continue
+        rid = m["recipe_id"] or items.get(m["freezer_item_id"])
+        if not rid or (slot, rid) in seen:
+            continue
+        if iso == now.date().isoformat() and _stamp(now) < f"{iso} {times[slot]}":
+            continue
+        if iso > now.date().isoformat() or f"{HIDE_PREFIX}{person}:{iso}:{slot}" in hidden:
+            continue
+        if _rating_on(conn, rid, iso, person) is not None:
+            continue
+        asked = conn.execute(
+            """SELECT 1 FROM rating_requests rr JOIN cook_sessions cs ON cs.id = rr.cook_session_id
+               WHERE cs.recipe_id = ? AND rr.person = ? AND rr.eat_date = ? AND rr.eat_slot = ?
+                 AND rr.status IN ('open', 'niet_gegeten_doorgeschoven', 'beoordeeld')""",
+            (rid, person, iso, slot)).fetchone()
+        if asked:
+            continue
+        seen.add((slot, rid))
+        name = conn.execute("SELECT name FROM recipes WHERE id = ?", (rid,)).fetchone()
+        last = conn.execute(
+            """SELECT rt.stars FROM ratings rt JOIN cook_sessions cs ON cs.id = rt.cook_session_id
+               WHERE cs.recipe_id = ? AND rt.user = ? ORDER BY rt.rated_at DESC, rt.id DESC LIMIT 1""",
+            (rid, person)).fetchone()
+        out.append({"datum": iso, "vak": slot, "recept_id": rid, "recept": name["name"] if name else m["name"],
+                    "vorige_beoordeling": last["stars"] if last else None})
+    out.sort(key=lambda x: SLOT_ORDER[x["vak"]])
+    return out
+
+
+def quick_rate(conn: Connection, person: str, recipe_id: int, iso: str, slot: str, stars: float) -> dict:
+    """Store a rating for a dish eaten on iso: reuses that day's cook session
+    of the recipe (made finished if needed) or makes a finished one, like the
+    rating import. A new session gets no question for the other person (no
+    push or pop-up); they can still rate it. Does not commit."""
+    sessions = _sessions_on(conn, recipe_id, iso)
+    stamp = _stamp(_now())
+    if sessions:
+        sid = sessions[0]["id"]
+        conn.execute("UPDATE cook_sessions SET finished_at = COALESCE(finished_at, cooked_at) WHERE id = ?", (sid,))
+        created = False
+    else:
+        t = ask_times(conn).get(slot, "12:00")
+        when = datetime.combine(date.fromisoformat(iso), time.fromisoformat(t), FP.TZ).astimezone(timezone.utc)
+        when_s = when.isoformat()
+        sid = conn.execute(
+            """INSERT INTO cook_sessions
+               (recipe_id, cooked_at, cooked_by, cooking_mode, current_step, finished_at, last_activity_at, notes)
+               VALUES (?,?,NULL,1,0,?,?,?)""",
+            (recipe_id, when_s, when_s, when_s, f"Snel beoordeeld ({slot})")).lastrowid
+        for p in PERSONS:
+            conn.execute(
+                """INSERT OR IGNORE INTO rating_requests
+                   (cook_session_id, person, status, eat_date, eat_slot, source, reason, no_push, popup,
+                    created_at, updated_at)
+                   VALUES (?,?,?,?,?,'snel',?,1,0,?,?)""",
+                (sid, p, "beoordeeld" if p == person else "niet_van_toepassing", iso, slot,
+                 None if p == person else "snel_beoordelen", stamp, stamp))
+        created = True
+    conn.execute(
+        """INSERT INTO ratings (cook_session_id, user, stars) VALUES (?,?,?)
+           ON CONFLICT(cook_session_id, user) DO UPDATE SET stars=excluded.stars, rated_at=datetime('now')""",
+        (sid, person, float(stars)))
+    mark_rated(conn, sid, person)
+    return {"sessie_id": sid, "nieuwe_sessie": created}
+
+
+def _hide_key(person: str, iso: str, slot: str) -> str:
+    return f"{HIDE_PREFIX}{person}:{iso}:{slot}"
+
+
+@router.get("/snel")
+def quick_list(persoon: str, datum: Optional[str] = None, conn: Connection = Depends(get_db)):
+    if persoon not in PERSONS:
+        raise HTTPException(400, "persoon moet michael of rachel zijn")
+    iso = FP._parse_date(datum) if datum else None
+    if datum and not iso:
+        raise HTTPException(400, "datum moet JJJJ-MM-DD zijn")
+    sync(conn)
+    return {"persoon": persoon, "datum": iso or _now().date().isoformat(), "items": quick_items(conn, persoon, iso)}
+
+
+@router.post("/snel")
+def quick_save(payload: dict = Body(...), conn: Connection = Depends(get_db)):
+    """{"persoon", "recept_id", "datum" (default today), "vak", "sterren"}."""
+    person = payload.get("persoon")
+    if person not in PERSONS:
+        raise HTTPException(400, "persoon moet michael of rachel zijn")
+    slot = payload.get("vak")
+    if slot not in SLOTS:
+        raise HTTPException(400, "vak moet ontbijt, lunch, diner of snack zijn")
+    iso = FP._parse_date(payload.get("datum")) if payload.get("datum") else _now().date().isoformat()
+    if not iso or iso > _now().date().isoformat():
+        raise HTTPException(400, "datum moet JJJJ-MM-DD zijn en niet in de toekomst")
+    rid = payload.get("recept_id")
+    if isinstance(rid, bool) or not isinstance(rid, int) or not conn.execute(
+            "SELECT 1 FROM recipes WHERE id = ?", (rid,)).fetchone():
+        raise HTTPException(400, "recept_id ontbreekt of bestaat niet")
+    stars = payload.get("sterren")
+    if isinstance(stars, bool) or not isinstance(stars, (int, float)) or not 1 <= stars <= 5 or (stars * 2) % 1:
+        raise HTTPException(400, "Sterren moeten 1 t/m 5 zijn, in stappen van 0,5")
+    res = quick_rate(conn, person, rid, iso, slot, stars)
+    conn.commit()
+    return {"persoon": person, "recept_id": rid, "datum": iso, "vak": slot, "sterren": float(stars), **res}
+
+
+@router.post("/snel/verbergen")
+def quick_hide(payload: dict = Body(...), conn: Connection = Depends(get_db)):
+    """{"persoon", "datum" (default today), "vak"}: hide the quick cards of
+    that slot for that person and day."""
+    person = payload.get("persoon")
+    slot = payload.get("vak")
+    if person not in PERSONS or slot not in SLOTS:
+        raise HTTPException(400, "persoon en vak zijn nodig")
+    iso = FP._parse_date(payload.get("datum")) if payload.get("datum") else _now().date().isoformat()
+    if not iso:
+        raise HTTPException(400, "datum moet JJJJ-MM-DD zijn")
+    conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
+                 (_hide_key(person, iso, slot), _stamp(_now())))
+    old = (_now().date() - timedelta(days=HIDE_KEEP_DAYS)).isoformat()
+    for r in conn.execute("SELECT key FROM app_settings WHERE key LIKE ?", (f"{HIDE_PREFIX}%",)).fetchall():
+        if r[0].split(":")[2] < old:
+            conn.execute("DELETE FROM app_settings WHERE key = ?", (r[0],))
+    conn.commit()
+    return {"verborgen": True, "persoon": person, "datum": iso, "vak": slot}
