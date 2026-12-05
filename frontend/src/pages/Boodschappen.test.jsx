@@ -14,6 +14,8 @@ vi.mock('../lib/api', () => ({
     addShoppingLine: vi.fn(),
     updateShoppingLine: vi.fn(),
     deleteShoppingLine: vi.fn(),
+    setShoppingLineQuantity: vi.fn(),
+    resetShoppingLine: vi.fn(),
   },
 }))
 
@@ -123,6 +125,78 @@ describe('Boodschappen', () => {
     await user.click(await screen.findByRole('button', { name: /Kopieer als tekst/ }))
     expect(screen.getByDisplayValue(/\*Vlees en vis\*/)).toBeInTheDocument()
     vi.unstubAllGlobals()
+  })
+})
+
+describe('Boodschappen quantities', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    window.confirm = vi.fn()
+    window.alert = vi.fn()
+  })
+
+  const editable = (over) => line({
+    berekend: '850 g', berekend_aantal: 850, aangepast: null, in_huis: null, te_kopen: 850, uit_vriezer: null,
+    uit_vriezer_tekst: null, gedekt: false, berekend_gewijzigd: null, bewerkbaar: true, hoeveelheid: '850 g', aantal: 850,
+    ...over,
+  })
+
+  it('edits nodig and al in huis inline and saves them', async () => {
+    const user = userEvent.setup()
+    api.getShoppingList.mockResolvedValue(list({ regels: [editable({})] }))
+    api.setShoppingLineQuantity.mockResolvedValue(list({ regels: [editable({ in_huis: 300, hoeveelheid: '550 g' })] }))
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'kipfilet hoeveelheid aanpassen' }))
+    const form = screen.getByRole('form', { name: 'kipfilet aanpassen' })
+    expect(within(form).getByLabelText('Nodig (g)')).toHaveValue('850')
+    await user.type(within(form).getByLabelText('Al in huis (g)'), '300')
+    await user.click(within(form).getByRole('button', { name: 'Opslaan' }))
+    // nodig left at the computed quantity: no manual value, so plan changes still come through
+    expect(api.setShoppingLineQuantity).toHaveBeenCalledWith(1, { aangepast: null, in_huis: 300 })
+    expect(await screen.findByText('300 g al in huis')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'kipfilet hoeveelheid aanpassen' }))
+    const form2 = screen.getByRole('form', { name: 'kipfilet aanpassen' })
+    await user.clear(within(form2).getByLabelText('Nodig (g)'))
+    await user.type(within(form2).getByLabelText('Nodig (g)'), '1000,5')
+    await user.click(within(form2).getByRole('button', { name: 'Opslaan' }))
+    expect(api.setShoppingLineQuantity).toHaveBeenLastCalledWith(1, { aangepast: 1000.5, in_huis: 300 })
+    expect(window.confirm).not.toHaveBeenCalled()
+  })
+
+  it('shows a changed calculation with a reset button', async () => {
+    const user = userEvent.setup()
+    const changed = editable({
+      aangepast: 1000, hoeveelheid: '1 kg', berekend: '1,25 kg', berekend_aantal: 1250,
+      berekend_gewijzigd: { was: 850, nu: 1250, tekst: 'Berekend is nu 1,25 kg (was 850 g)' },
+    })
+    api.getShoppingList.mockResolvedValue(list({ regels: [changed] }))
+    api.resetShoppingLine.mockResolvedValue(list({ regels: [editable({ hoeveelheid: '1,25 kg' })] }))
+    renderPage()
+    expect(await screen.findByText('Berekend is nu 1,25 kg (was 850 g)')).toBeInTheDocument()
+    expect(screen.getByText('aangepast, berekend 1,25 kg')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Terugzetten' }))
+    expect(api.resetShoppingLine).toHaveBeenCalledWith(1)
+    expect(await screen.findByRole('button', { name: /1,25 kg kipfilet/ })).toBeInTheDocument()
+    expect(screen.queryByText(/Berekend is nu/)).not.toBeInTheDocument()
+  })
+
+  it('shows the freezer note, puts covered lines apart and shows the price estimate', async () => {
+    api.getShoppingList.mockResolvedValue(list({
+      regels: [
+        editable({ hoeveelheid: '450 g', uit_vriezer: 400, uit_vriezer_tekst: '400 g uit de vriezer' }),
+        editable({ id: 5, naam: 'gehakt', catalogus_id: 5, hoeveelheid: '0 g', te_kopen: 0, gedekt: true,
+          uit_vriezer: 500, uit_vriezer_tekst: '500 g uit de vriezer' }),
+      ],
+      prijsschatting: { totaal: 54.2, regels_met_prijs: 3, regels_zonder_prijs: 7, benadering: true, tekst: '' },
+    }))
+    renderPage()
+    expect(await screen.findByText('400 g uit de vriezer')).toBeInTheDocument()
+    expect(screen.getByText('0 van 1 afgevinkt')).toBeInTheDocument()
+    const covered = document.getElementById('gedekt')
+    expect(within(covered).getByText(/Uit de vriezer of al in huis \(1\)/)).toBeInTheDocument()
+    expect(within(covered).getByText('500 g uit de vriezer')).toBeInTheDocument()
+    expect(document.getElementById('prijsschatting').textContent).toBe('Geschatte prijs: € 54,20 · 7 regels zonder prijs')
   })
 })
 
