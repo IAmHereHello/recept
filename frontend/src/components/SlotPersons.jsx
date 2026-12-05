@@ -28,16 +28,16 @@ export function hasDeviation(entry) {
 }
 
 // The slot's dishes stacked, each with who eats it (phone friendly).
-export function SlotDishes({ entry }) {
+export function SlotDishes({ entry, className = 'ml-16 mt-1' }) {
   const dishes = entry?.gerechten || []
   if (!hasDeviation(entry) || dishes.length === 0) {
     const removed = PERSONS.filter(p => entry?.personen?.[p]?.verwijderd)
     return removed.length > 0
-      ? <div className="ml-16 mt-1 text-xs text-amber-600">{removed.map(p => PERSON_NAMES[p]).join(' en ')}: gerecht is verwijderd</div>
+      ? <div className={`${className} text-xs text-amber-600`}>{removed.map(p => PERSON_NAMES[p]).join(' en ')}: gerecht is verwijderd</div>
       : null
   }
   return (
-    <ul className="ml-16 mt-1 space-y-0.5" data-testid="slot-dishes">
+    <ul className={`${className} space-y-0.5`} data-testid="slot-dishes">
       {dishes.map((d, i) => (
         <li key={i} className="text-xs text-gray-700 flex items-center gap-1.5 flex-wrap">
           {d.soort === 'vriezer' && <Snowflake size={10} className="text-sky-500" />}

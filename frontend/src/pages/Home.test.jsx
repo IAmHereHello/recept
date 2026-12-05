@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { Home } from './Home'
@@ -8,7 +8,8 @@ import { Meer } from './Meer'
 import { api } from '../lib/api'
 
 vi.mock('../lib/api', () => ({
-  api: { getHome: vi.fn(), addWeight: vi.fn(), addPointEntry: vi.fn(), createSession: vi.fn(), setFreezerReminderStatus: vi.fn(), setCookPlanDone: vi.fn() },
+  api: { getHome: vi.fn(), addWeight: vi.fn(), addPointEntry: vi.fn(), createSession: vi.fn(), setFreezerReminderStatus: vi.fn(), setCookPlanDone: vi.fn(),
+    getQuickRatings: vi.fn(() => Promise.resolve({ items: [] })), quickRate: vi.fn(), hideQuickRating: vi.fn() },
 }))
 
 function makeHome(over = {}) {
@@ -215,6 +216,54 @@ describe('Home kookplan blocks', () => {
 
     await user.click(within(cook).getByRole('button', { name: /Start koken/ }))
     expect(await screen.findByText('KOOKMODUS')).toBeInTheDocument()
+  })
+})
+
+describe('Home quick rating and per-person menu', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.setItem('receptapp_user', 'rachel')
+  })
+
+  it('rates a lunch with one tap and hides a snack with the cross', async () => {
+    const user = userEvent.setup()
+    api.getHome.mockResolvedValue(makeHome())
+    api.getQuickRatings.mockResolvedValue({ items: [
+      { datum: '2026-11-28', vak: 'lunch', recept_id: 3, recept: 'Wrap', vorige_beoordeling: null },
+      { datum: '2026-11-28', vak: 'snack', recept_id: 4, recept: 'Yoghurt', vorige_beoordeling: 4 },
+    ] })
+    api.quickRate.mockResolvedValue({ sessie_id: 9 })
+    api.hideQuickRating.mockResolvedValue({ verborgen: true })
+    renderHome()
+    const lunch = await screen.findByTestId('quick-lunch')
+    expect(api.getQuickRatings).toHaveBeenCalledWith('rachel')
+    await user.click(within(lunch).getAllByRole('button')[3]) // fourth star
+    expect(api.quickRate).toHaveBeenCalledWith({ persoon: 'rachel', recept_id: 3, datum: '2026-11-28', vak: 'lunch', sterren: 4 })
+    expect(await within(lunch).findByText('Opgeslagen')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Verberg snack' }))
+    expect(api.hideQuickRating).toHaveBeenCalledWith('rachel', 'snack', '2026-11-28')
+    await waitFor(() => expect(screen.queryByTestId('quick-snack')).not.toBeInTheDocument())
+  })
+
+  it('shows two dishes in one slot with names and the estimate line', async () => {
+    const home = makeHome()
+    home.menu.vakken[1] = {
+      ...home.menu.vakken[1],
+      personen: { michael: null, rachel: { soort: 'elders', naam: 'Uit eten' } },
+      gerechten: [
+        { soort: 'recept', naam: 'Pasta pesto', michael: 1.5, rachel: 0, personen: ['michael'] },
+        { soort: 'elders', naam: 'Uit eten', michael: 0, rachel: 0, personen: ['rachel'], kcal_rachel: 900 },
+      ],
+    }
+    home.menu.totalen = { michael: { kcal_geschat: 0, onbekend: [] }, rachel: { kcal_geschat: 900, onbekend: [] },
+      tekst: 'Michael 400 kcal · Rachel 400 + ca. 900 geschat' }
+    api.getHome.mockResolvedValue(home)
+    api.getQuickRatings.mockResolvedValue({ items: [] })
+    renderHome()
+    const diner = await screen.findByTestId('today-diner')
+    expect(within(diner).getByText('Elders: Uit eten')).toBeInTheDocument()
+    expect(within(diner).getByText('Michael 1,5')).toBeInTheDocument()
+    expect(screen.getByTestId('today-total-detail')).toHaveTextContent('Rachel 400 + ca. 900 geschat')
   })
 })
 

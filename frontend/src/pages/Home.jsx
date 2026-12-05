@@ -6,6 +6,8 @@ import { fmtKg, fmtDate, lostText } from '../lib/format'
 import { localTodayISO, parseKg } from './Gewicht'
 import { PointEntrySheet } from '../components/PointEntrySheet'
 import { CookMoment } from '../components/CookPlan'
+import { SlotDishes, hasDeviation } from '../components/SlotPersons'
+import { QuickRatingCard } from '../components/QuickRating'
 import { Trophy, Plus, Scale, ChefHat, Play, Calendar, Dumbbell, ShoppingCart, ChevronRight, Snowflake, CookingPot, Moon } from 'lucide-react'
 
 const NAMES = { michael: 'Michael', rachel: 'Rachel' }
@@ -60,6 +62,7 @@ export function Home() {
           {data.weeg_herinnering && <WeighReminder reminder={data.weeg_herinnering} onSaved={load} />}
           {data.vriezer && <FreezerCard block={data.vriezer} user={user} onChanged={load} />}
           <TodayCard menu={data.menu} user={user} />
+          {user && <QuickRatingCard user={user} />}
           {data.kookplan?.koken?.length > 0 && (
             <CookPlanCard title="Vandaag koken & preppen" icon={<CookingPot size={18} className="text-green-600" />}
               items={data.kookplan.koken} user={user} onChanged={load} testId="home-cookplan" />
@@ -228,25 +231,34 @@ function TodayCard({ menu, user }) {
                   <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">{SLOT_LABELS[v.vak]}</div>
                   <div className="flex items-center gap-2">
                     <div className="flex-1 min-w-0">
-                      <Link to={`/recipes/${v.recept_id}`} className={`block font-medium text-gray-900 hover:text-green-700 ${dinner ? 'text-base' : 'text-sm'}`}>
-                        {v.recept}
-                        {v.uit_vriezer && <Snowflake size={12} className="inline ml-1 text-sky-500" aria-label="uit de vriezer" />}
-                      </Link>
+                      {v.recept_id ? (
+                        <Link to={`/recipes/${v.recept_id}`} className={`block font-medium text-gray-900 hover:text-green-700 ${dinner ? 'text-base' : 'text-sm'}`}>
+                          {v.recept}
+                          {v.uit_vriezer && <Snowflake size={12} className="inline ml-1 text-sky-500" aria-label="uit de vriezer" />}
+                        </Link>
+                      ) : v.recept ? (
+                        <span className={`block font-medium text-gray-900 ${dinner ? 'text-base' : 'text-sm'}`}>
+                          {v.recept}
+                          {v.uit_vriezer && <Snowflake size={12} className="inline ml-1 text-sky-500" aria-label="uit de vriezer" />}
+                        </span>
+                      ) : null}
                       {v.bijgerechten.length > 0 && <div className="text-xs text-gray-500 truncate">met {v.bijgerechten.join(', ')}</div>}
+                      {hasDeviation(v) ? <SlotDishes entry={v} className="mt-0.5" /> : (
                       <div className="text-xs text-gray-500">
                         Michael {fmtNum(v.porties_michael)}{v.kcal_michael != null && v.porties_michael ? ` (${v.kcal_michael} kcal)` : ''}
                         {' · '}
                         Rachel {fmtNum(v.porties_rachel)}{v.kcal_rachel != null && v.porties_rachel ? ` (${v.kcal_rachel} kcal)` : ''}
                       </div>
+                      )}
                     </div>
-                    {!dinner && (
+                    {!dinner && v.recept_id && (
                       <button onClick={() => startCooking(v.recept_id)} disabled={starting != null}
                         className="flex items-center gap-1 border border-green-600 text-green-700 px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-green-50 disabled:opacity-50 transition shrink-0">
                         <Play size={12} /> Start koken
                       </button>
                     )}
                   </div>
-                  {dinner && (
+                  {dinner && v.recept_id && (
                     <button onClick={() => startCooking(v.recept_id)} disabled={starting != null}
                       className="mt-2 w-full flex items-center justify-center gap-2 bg-green-600 text-white py-3 rounded-xl text-base font-semibold hover:bg-green-700 disabled:opacity-50 transition">
                       <ChefHat size={18} /> Start koken
@@ -260,6 +272,9 @@ function TodayCard({ menu, user }) {
             <div className="border-t border-gray-100 pt-2 mt-1 text-xs text-gray-600" data-testid="today-total">
               Totaal: Michael {menu.totaal.kcal_michael} kcal · Rachel {menu.totaal.kcal_rachel} kcal
               {menu.totaal.onvolledig && <span className="text-amber-700"> (onvolledig)</span>}
+              {menu.totalen?.tekst && ['michael', 'rachel'].some(p => menu.totalen[p]?.kcal_geschat || menu.totalen[p]?.onbekend?.length) && (
+                <div className="text-gray-500 mt-0.5" data-testid="today-total-detail">{menu.totalen.tekst}</div>
+              )}
             </div>
           )}
           {error && <p className="text-xs text-red-600 mt-2">{error}</p>}

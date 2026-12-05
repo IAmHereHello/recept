@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { StarRating } from '../components/StarRating'
+import { QuickRatingCard } from '../components/QuickRating'
 import { Loader2, Utensils, Check } from 'lucide-react'
 
 const SLOT_LABEL = { ontbijt: 'ontbijt', lunch: 'lunch', diner: 'diner', snack: 'snack' }
@@ -136,6 +137,11 @@ export function Beoordelen() {
         <Link to="/" className="block text-center w-full mt-4 border border-gray-200 py-3 rounded-xl text-sm font-medium text-gray-700">
           Klaar, naar Home
         </Link>
+      )}
+      {!momentText && (
+        <div className="mt-6">
+          <QuickRatingCard user={persoon} />
+        </div>
       )}
     </div>
   )
