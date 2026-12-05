@@ -6,7 +6,8 @@ import { Beoordelen } from './Beoordelen'
 import { api } from '../lib/api'
 
 vi.mock('../lib/api', () => ({
-  api: { getOpenRatings: vi.fn(), rateRequest: vi.fn(), notEaten: vi.fn() },
+  api: { getOpenRatings: vi.fn(), rateRequest: vi.fn(), notEaten: vi.fn(),
+    getQuickRatings: vi.fn(() => Promise.resolve({ items: [] })), quickRate: vi.fn(), hideQuickRating: vi.fn() },
 }))
 
 const ITEMS = [

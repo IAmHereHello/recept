@@ -6,7 +6,7 @@ import { RecipeList } from './RecipeList'
 import { api } from '../lib/api'
 
 vi.mock('../lib/api', () => ({
-  api: { getRecipes: vi.fn() },
+  api: { getRecipes: vi.fn(), unarchiveRecipe: vi.fn() },
 }))
 
 function renderList() {
@@ -40,5 +40,18 @@ describe('RecipeList baking filter', () => {
 
     await user.click(screen.getByText('🍞 Bakken'))
     expect(api.getRecipes).toHaveBeenLastCalledWith({ vegetarian: null, baking: null, advent: null, difficulty: undefined })
+  })
+
+  it('shows archived recipes with "Toon archief" and restores one', async () => {
+    const user = userEvent.setup()
+    renderList()
+    await screen.findByText('Recepten')
+    api.getRecipes.mockResolvedValue([{ id: 4, name: 'Chili (uit de vriezer)', archived_at: '2026-12-10T10:00:00', tags: [] }])
+    api.unarchiveRecipe.mockResolvedValue({})
+    await user.click(screen.getByRole('button', { name: /Toon archief/ }))
+    expect(api.getRecipes).toHaveBeenLastCalledWith({ vegetarian: null, baking: null, advent: null, difficulty: undefined, archived: true })
+    await user.click(await screen.findByRole('button', { name: /Terugzetten/ }))
+    expect(api.unarchiveRecipe).toHaveBeenCalledWith(4)
+    expect(screen.queryByText('Chili (uit de vriezer)')).not.toBeInTheDocument()
   })
 })

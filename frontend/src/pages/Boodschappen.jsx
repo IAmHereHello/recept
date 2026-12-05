@@ -3,10 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { copyText } from '../lib/clipboard'
 import { InlineConfirm } from '../components/InlineConfirm'
-import { addDays, euro, fmtDate, groupLines, isWeek, listAsText } from '../lib/shopping'
+import { addDays, euro, fmtDate, groupLines, isWeek, listAsText, onList } from '../lib/shopping'
 import {
-  Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, ExternalLink, Home, Loader2, Plus,
-  RefreshCw, RotateCcw, ShoppingBasket, Tags, Trash2, X,
+  Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, ExternalLink, Home, Loader2, Pencil, Plus,
+  RefreshCw, RotateCcw, ShoppingBasket, Snowflake, Tags, Trash2, X,
 } from 'lucide-react'
 
 // The shopping list for one period, stored on the server so Michael and
@@ -24,8 +24,75 @@ function Tick({ on }) {
   )
 }
 
-function Line({ line, onToggle, onDelete, onBackHome }) {
+// Number with unit like the server's fmt_quantity: 1250 g -> "1,25 kg".
+function fmtQty(n, unit) {
+  if (n == null) return ''
+  let v = n
+  let u = unit || ''
+  if ((u === 'g' || u === 'ml') && v >= 1000) { v /= 1000; u = u === 'g' ? 'kg' : 'l' }
+  const num = Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100).replace('.', ',')
+  return `${num} ${u}`.trim()
+}
+
+const unitLabel = (unit) => (unit ? unit : 'stuks')
+
+function parseNum(text) {
+  const t = String(text ?? '').trim().replace(',', '.')
+  if (t === '') return null
+  const n = Number(t)
+  return Number.isFinite(n) && n >= 0 ? n : NaN
+}
+
+// Inline editor: "Nodig" (quantity to buy instead of the computed one) and
+// "Al in huis" (amount already at home). Effective = nodig minus in huis.
+function QuantityEditor({ line, onSave, onReset, onClose }) {
+  const [need, setNeed] = useState(String(line.aangepast ?? line.berekend_aantal ?? '').replace('.', ','))
+  const [home, setHome] = useState(line.in_huis != null ? String(line.in_huis).replace('.', ',') : '')
+  const [err, setErr] = useState('')
+  const u = unitLabel(line.eenheid)
+
+  function save(e) {
+    e.preventDefault()
+    const n = parseNum(need)
+    const h = parseNum(home)
+    if (Number.isNaN(n) || Number.isNaN(h)) { setErr('Vul een getal van 0 of meer in'); return }
+    // Same as the computed quantity: no manual "nodig", so plan changes still come through.
+    const aangepast = n == null || n === line.berekend_aantal ? null : n
+    onSave(line, { aangepast, in_huis: h || null })
+    onClose()
+  }
+
+  const field = 'w-full border border-gray-200 rounded-lg px-2 py-2 text-base focus:outline-none focus:ring-2 focus:ring-green-500'
+  return (
+    <form onSubmit={save} className="px-3 pb-3 pt-1 bg-gray-50 border-t border-gray-100" aria-label={`${line.naam} aanpassen`}>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="text-xs text-gray-600 flex flex-col gap-1">Nodig ({u})
+          <input inputMode="decimal" value={need} onChange={e => setNeed(e.target.value)} className={field} />
+        </label>
+        <label className="text-xs text-gray-600 flex flex-col gap-1">Al in huis ({u})
+          <input inputMode="decimal" value={home} onChange={e => setHome(e.target.value)} placeholder="0" className={field} />
+        </label>
+      </div>
+      <p className="text-xs text-gray-400 mt-1">Berekend: {line.berekend || fmtQty(line.berekend_aantal, line.eenheid)}</p>
+      {err && <p className="text-xs text-red-600 mt-1">{err}</p>}
+      <div className="flex gap-2 mt-2">
+        <button type="submit" className="bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium">Opslaan</button>
+        {(line.aangepast != null || line.in_huis != null) && (
+          <button type="button" onClick={() => { onReset(line); onClose() }}
+            className="border border-gray-200 bg-white px-3 py-2 rounded-lg text-sm text-gray-700">Terugzetten</button>
+        )}
+        <button type="button" onClick={onClose} className="px-3 py-2 text-sm text-gray-500 underline">Annuleren</button>
+      </div>
+    </form>
+  )
+}
+
+function Line({ line, onToggle, onDelete, onBackHome, onSaveQty, onResetQty }) {
   const [confirm, setConfirm] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const notes = []
+  if (line.aangepast != null) notes.push(`aangepast, berekend ${line.berekend}`)
+  if (line.in_huis != null) notes.push(`${fmtQty(line.in_huis, line.eenheid)} al in huis`)
   return (
     <li className={`border-b border-gray-100 last:border-0 ${line.afgevinkt ? 'bg-gray-50' : 'bg-white'}`}>
       <div className="flex items-stretch">
@@ -39,15 +106,27 @@ function Line({ line, onToggle, onDelete, onBackHome }) {
           <Tick on={line.afgevinkt} />
           <span className="min-w-0">
             <span className={`block text-base leading-snug ${line.afgevinkt ? 'text-gray-400 line-through' : 'text-gray-900'}`}>
-              {line.hoeveelheid && <span className="font-semibold">{line.hoeveelheid} </span>}
+              {line.gedekt
+                ? <span className="font-semibold text-sky-700">gedekt </span>
+                : line.hoeveelheid && <span className="font-semibold">{line.hoeveelheid} </span>}
               {line.naam}
             </span>
+            {line.uit_vriezer_tekst && (
+              <span className="flex items-center gap-1 text-xs text-sky-700"><Snowflake size={12} />{line.uit_vriezer_tekst}</span>
+            )}
+            {notes.length > 0 && <span className="block text-xs text-gray-500">{notes.join(' · ')}</span>}
             {line.recepten.length > 0 && (
               <span className="block text-xs text-gray-400 truncate">{line.recepten.join(', ')}</span>
             )}
             {line.soort === 'handmatig' && <span className="block text-xs text-gray-400">zelf toegevoegd</span>}
           </span>
         </button>
+        {line.bewerkbaar && (
+          <button type="button" onClick={() => setEditing(o => !o)} aria-expanded={editing}
+            aria-label={`${line.naam} hoeveelheid aanpassen`} className="px-3 text-gray-400 hover:text-gray-700">
+            <Pencil size={18} />
+          </button>
+        )}
         {line.meestal_in_huis && line.nodig && (
           <button type="button" onClick={() => onBackHome(line)} aria-label={`${line.naam} terug naar meestal in huis`}
             className="px-3 text-gray-400 hover:text-gray-600" title="Toch in huis">
@@ -61,6 +140,16 @@ function Line({ line, onToggle, onDelete, onBackHome }) {
           </button>
         )}
       </div>
+      {line.berekend_gewijzigd && (
+        <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 px-2 py-1.5">
+          <span className="flex-1 text-xs text-amber-900">{line.berekend_gewijzigd.tekst}</span>
+          <button type="button" onClick={() => onResetQty(line)}
+            className="shrink-0 border border-amber-300 bg-white text-amber-900 rounded-lg px-2 py-1 text-xs font-medium">
+            Terugzetten
+          </button>
+        </div>
+      )}
+      {editing && <QuantityEditor line={line} onSave={onSaveQty} onReset={onResetQty} onClose={() => setEditing(false)} />}
       {confirm && (
         <div className="px-3 pb-2">
           <InlineConfirm text={`'${line.naam}' van de lijst halen?`} onConfirm={() => { setConfirm(false); onDelete(line) }}
@@ -162,6 +251,11 @@ function AhSheet({ ah, onClose }) {
   )
 }
 
+// Lines on the main list that the freezer or "al in huis" fully cover: shown
+// in their own small block, not in the list, the count or the copied text.
+const isCovered = (l) => Boolean(l.gedekt) && onList(l)
+const withoutCovered = (d) => ({ ...d, regels: d.regels.filter(l => !isCovered(l)) })
+
 export function Boodschappen() {
   const [params, setParams] = useSearchParams()
   const van = params.get('van') || ''
@@ -230,6 +324,8 @@ export function Boodschappen() {
     () => api.updateShoppingLine(line.id, { nodig, afgevinkt: false }))
   const removeLine = (line) => mutate(d => ({ ...d, regels: d.regels.filter(l => l.id !== line.id) }),
     () => api.deleteShoppingLine(line.id))
+  const saveQty = (line, values) => mutate(null, () => api.setShoppingLineQuantity(line.id, values))
+  const resetQty = (line) => mutate(null, () => api.resetShoppingLine(line.id))
 
   async function regenerate() {
     setBusy('opnieuw')
@@ -247,7 +343,7 @@ export function Boodschappen() {
   }
 
   async function copyList() {
-    const text = listAsText(data)
+    const text = listAsText(withoutCovered(data))
     const ok = await copyText(text)
     if (ok) {
       setCopyFallback('')
@@ -278,7 +374,9 @@ export function Boodschappen() {
     )
   }
 
-  const { groups, home } = groupLines(data)
+  const { groups, home } = groupLines(withoutCovered(data))
+  const covered = data.regels.filter(isCovered)
+  const price = data.prijsschatting
   const mainLines = groups.flatMap(g => g.lines)
   const done = mainLines.filter(l => l.afgevinkt).length
   const week = isWeek(data.van, data.tot)
@@ -343,7 +441,7 @@ export function Boodschappen() {
         </button>
       </div>
       <p className="text-xs text-gray-400 mb-3">
-        Planner aangepast? Tik op "Lijst opnieuw maken". Vinkjes en zelf toegevoegde regels blijven staan.
+        Planner aangepast? Tik op "Lijst opnieuw maken". Vinkjes, zelf toegevoegde regels en aangepaste hoeveelheden blijven staan. Tik op het potlood om een hoeveelheid aan te passen.
       </p>
 
       {status && <div className="bg-green-50 border border-green-200 text-green-700 text-sm rounded-lg p-2 mb-3" role="status">{status}</div>}
@@ -385,6 +483,12 @@ export function Boodschappen() {
         <h2 className="text-sm font-semibold text-gray-900">Lijst</h2>
         <span className="text-xs text-gray-500" id="voortgang">{done} van {mainLines.length} afgevinkt</span>
       </div>
+      {price && (price.totaal > 0 || price.regels_zonder_prijs > 0) && (
+        <p className="text-xs text-gray-600 mb-2" id="prijsschatting">
+          Geschatte prijs: <span className="font-semibold">{euro(price.totaal)}</span>
+          {price.regels_zonder_prijs > 0 && ` · ${price.regels_zonder_prijs} ${price.regels_zonder_prijs === 1 ? 'regel' : 'regels'} zonder prijs`}
+        </p>
+      )}
       {mainLines.length === 0 && (
         <p className="text-sm text-gray-500 mb-4">
           Niets nodig voor deze periode. Staat er wel iets in de <Link to="/plan" className="underline">planner</Link>? Tik dan op "Lijst opnieuw maken".
@@ -402,12 +506,28 @@ export function Boodschappen() {
             )}
             <ul>
               {g.lines.map(l => (
-                <Line key={l.id} line={l} onToggle={toggle} onDelete={removeLine} onBackHome={(x) => setNeeded(x, false)} />
+                <Line key={l.id} line={l} onToggle={toggle} onDelete={removeLine} onBackHome={(x) => setNeeded(x, false)}
+                  onSaveQty={saveQty} onResetQty={resetQty} />
               ))}
             </ul>
           </section>
         ))}
       </div>
+
+      {/* Fully covered by the freezer or what is at home: not bought, not sent to AH */}
+      {covered.length > 0 && (
+        <section className="mt-3 rounded-xl border border-sky-100 overflow-hidden" id="gedekt">
+          <h3 className="bg-sky-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-sky-800 flex items-center gap-1">
+            <Snowflake size={12} /> Uit de vriezer of al in huis ({covered.length})
+          </h3>
+          <ul>
+            {covered.map(l => (
+              <Line key={l.id} line={l} onToggle={toggle} onDelete={removeLine} onBackHome={(x) => setNeeded(x, false)}
+                onSaveQty={saveQty} onResetQty={resetQty} />
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Add a line */}
       <form onSubmit={addManual} className="mt-4 bg-white border border-gray-100 rounded-xl p-3 shadow-sm">

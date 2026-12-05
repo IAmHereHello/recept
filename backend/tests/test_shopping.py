@@ -175,12 +175,12 @@ def test_list_uses_batches_and_portions_over_the_period(client):
     assert by["Kip"][0]["afdeling"] == "Vlees en vis"
 
 
-def test_list_second_batch_when_portions_exceed_yield(client):
+def test_list_exact_portions_not_a_second_batch(client):
     stew = recipe(client, "Stoof", [ing("Rundvlees", 600, "g")], portions=4)
     plan(client, "mon", "diner", stew["id"], 1.5, 1)
-    plan(client, "tue", "diner", stew["id"], 1.5, 1)  # 5 portions > 4
+    plan(client, "tue", "diner", stew["id"], 1.5, 1)  # 5 portions of 4: 5/4 x 600 g, not 2 x 600 g
     by = lines_by_name(get_list(client))
-    assert by["Rundvlees"][0]["hoeveelheid"] == "1,2 kg"
+    assert by["Rundvlees"][0]["hoeveelheid"] == "750 g"
 
 
 def test_free_period_and_validation(client):

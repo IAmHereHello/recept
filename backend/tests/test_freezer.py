@@ -133,15 +133,20 @@ def test_freezer_item_not_found(client):
     assert client.delete("/freezer/999").status_code == 404
 
 
-def test_delete_recipe_cascades_to_freezer_items(client):
+def test_delete_recipe_keeps_freezer_item_with_its_name(client):
+    # Since the freezer stock model (dec 2026) the food stays in the freezer
+    # when its recipe goes: the item keeps its name, recipe_id becomes None.
     recipe = make_recipe(client)
     client.post("/freezer/", json={"recipe_id": recipe["id"], "portions_total": 2})
 
     resp = client.delete(f"/recipes/{recipe['id']}")
     assert resp.status_code == 204
 
-    resp = client.get("/freezer/")
-    assert resp.json() == []
+    items = client.get("/freezer/").json()
+    assert len(items) == 1
+    assert items[0]["recipe_id"] is None
+    assert items[0]["recipe_name"] == "Spaghetti Bolognese"
+    assert items[0]["portions_remaining"] == 2
 
 
 def test_deleting_freezer_item_detaches_meal_plan_day_without_deleting_it(client):

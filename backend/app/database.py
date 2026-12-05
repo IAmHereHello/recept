@@ -622,6 +622,133 @@ def _migrate_rating_requests(conn):
         conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)", (key, value))
 
 
+def _migrate_vakken_vriezer(conn):
+    """Vakken per persoon, elders eten en vriezervoorraad (dec 2026).
+
+    plan_slot_persons: per date + slot + person at most one deviation from the
+    shared dish in plan_slots: soort 'recept' (own dish), 'vriezer' (from the
+    freezer stock) or 'elders' (eating out; optional estimated kcal). The app
+    keeps that person's portions in plan_slots at 0 while a row exists, so
+    code that only reads plan_slots stays correct for the shared part.
+
+    freezer_items is rebuilt in place (same ids, same name, so plan_slots
+    links keep working) to also hold loose ingredients and dishes without a
+    recipe: kind, name, decimal quantities with a unit, kcal/eiwit per
+    portion, catalog link. recipe_id becomes optional (SET NULL instead of
+    CASCADE, the name is kept). Rows are copied 1:1, nothing is dropped.
+
+    freezer_usage: what was taken out of the freezer stock (per planned meal,
+    or per recipe+week for ingredients). Stock is only reserved by the plan;
+    it is booked out here after the planned day (or when the uithalen
+    reminder is ticked). Booking starts from today: older plans are not
+    booked out retroactively (vriezer_afgeboekt_tot).
+
+    recipes.archived_at: archived recipes (e.g. old "(uit de vriezer)" stand-ins)
+    are hidden from lists and suggestions but keep ratings and history.
+
+    freezer_reminders.link_*: snapshot of what was in the linked slot when a
+    hand-made reminder was tied to it, so it can follow that dish later.
+
+    shopping_lines: manual quantity per line (kept across regenerate per
+    catalog item + unit), "al in huis" amount and the computed quantity at the
+    time of the manual change.
+    """
+    if _table_exists(conn, "plan_slot_persons"):
+        return
+    conn.execute("""
+        CREATE TABLE plan_slot_persons (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL,
+            slot TEXT NOT NULL CHECK(slot IN ('ontbijt','lunch','diner','snack')),
+            person TEXT NOT NULL CHECK(person IN ('michael','rachel')),
+            kind TEXT NOT NULL CHECK(kind IN ('recept','vriezer','elders')),
+            recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+            freezer_item_id INTEGER REFERENCES freezer_items(id) ON DELETE SET NULL,
+            portions REAL NOT NULL DEFAULT 1,
+            label TEXT,
+            kcal REAL,
+            protein REAL,
+            note TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE(date, slot, person)
+        )""")
+    conn.execute("CREATE INDEX idx_plan_slot_persons_date ON plan_slot_persons(date)")
+
+    conn.execute("""
+        CREATE TABLE freezer_items_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL DEFAULT 'gerecht' CHECK(kind IN ('gerecht','ingredient')),
+            name TEXT NOT NULL,
+            recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+            cook_session_id INTEGER REFERENCES cook_sessions(id) ON DELETE SET NULL,
+            portions_total REAL NOT NULL CHECK(portions_total > 0),
+            portions_remaining REAL NOT NULL CHECK(portions_remaining >= 0),
+            unit TEXT NOT NULL DEFAULT 'portie' CHECK(unit IN ('portie','g','ml','stuk')),
+            kcal_per_portion REAL,
+            protein_per_portion REAL,
+            estimated INTEGER NOT NULL DEFAULT 0,
+            catalog_id INTEGER REFERENCES ingredient_catalog(id) ON DELETE SET NULL,
+            auto_use INTEGER NOT NULL DEFAULT 1,
+            note TEXT,
+            frozen_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            added_by TEXT CHECK(added_by IN ('michael','rachel')),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT
+        )""")
+    conn.execute("""
+        INSERT INTO freezer_items_new
+            (id, kind, name, recipe_id, cook_session_id, portions_total, portions_remaining, unit,
+             kcal_per_portion, protein_per_portion, estimated, frozen_at, expires_at, added_by, created_at)
+        SELECT fi.id, 'gerecht', COALESCE(r.name, 'Onbekend gerecht'), fi.recipe_id, fi.cook_session_id,
+               fi.portions_total, fi.portions_remaining, 'portie',
+               r.kcal_per_portion, r.protein_per_portion, 0, fi.frozen_at, fi.expires_at, fi.added_by, fi.created_at
+        FROM freezer_items fi LEFT JOIN recipes r ON r.id = fi.recipe_id""")
+    before = conn.execute("SELECT COUNT(*) FROM freezer_items").fetchone()[0]
+    after = conn.execute("SELECT COUNT(*) FROM freezer_items_new").fetchone()[0]
+    if before != after:
+        raise RuntimeError(f"freezer_items: {before} rijen, {after} gekopieerd")
+    seq = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'freezer_items'").fetchone()
+    conn.execute("DROP TABLE freezer_items")
+    conn.execute("ALTER TABLE freezer_items_new RENAME TO freezer_items")
+    if seq:
+        conn.execute("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = 'freezer_items'", (seq[0],))
+
+    conn.execute("""
+        CREATE TABLE freezer_usage (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL REFERENCES freezer_items(id) ON DELETE CASCADE,
+            usage_key TEXT NOT NULL UNIQUE,
+            date TEXT,
+            slot TEXT,
+            person TEXT,
+            recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+            amount REAL NOT NULL,
+            unit TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT 'plan',
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        )""")
+
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(recipes)").fetchall()]
+    if "archived_at" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN archived_at TEXT")
+
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(freezer_reminders)").fetchall()]
+    for col in ("link_recipe_id INTEGER", "link_freezer_item_id INTEGER", "link_key TEXT",
+                "link_status TEXT", "link_note TEXT"):
+        if col.split()[0] not in cols:
+            conn.execute(f"ALTER TABLE freezer_reminders ADD COLUMN {col}")
+
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(shopping_lines)").fetchall()]
+    for col in ("manual_quantity REAL", "have_quantity REAL", "computed_at_manual REAL", "from_freezer REAL"):
+        if col.split()[0] not in cols:
+            conn.execute(f"ALTER TABLE shopping_lines ADD COLUMN {col}")
+    from zoneinfo import ZoneInfo
+    yesterday = (datetime.now(ZoneInfo("Europe/Amsterdam")).date() - timedelta(days=1)).isoformat()
+    conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('vriezer_afgeboekt_tot', ?)", (yesterday,))
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
@@ -645,6 +772,8 @@ def init_db():
         reasons.append("voor-kookplan")
     if not _table_exists(conn, "rating_requests"):
         reasons.append("voor-beoordelen-na-eten")
+    if not _table_exists(conn, "plan_slot_persons"):
+        reasons.append("voor-vakken-vriezervoorraad")
     if reasons:
         backup_db(conn, "-".join(reasons))
 
@@ -1002,5 +1131,31 @@ def init_db():
     except Exception:
         conn.execute("ROLLBACK")
         raise
+
+    # Vakken per persoon + vriezervoorraad. Rebuilds freezer_items in place,
+    # so foreign keys are off during the copy (SQLite's documented way) and
+    # checked before commit. All-or-nothing; the backup above is the way back.
+    if not _table_exists(conn, "plan_slot_persons"):
+        conn.execute("PRAGMA foreign_keys = OFF")
+        def _fk_problems():
+            out = set()
+            for t in ("freezer_items", "plan_slots", "plan_slot_persons", "freezer_usage"):
+                if _table_exists(conn, t):
+                    out |= {tuple(r) for r in conn.execute(f"PRAGMA foreign_key_check({t})").fetchall()}
+            return out
+
+        conn.execute("BEGIN")
+        try:
+            known = _fk_problems()  # pre-existing problems are not ours to fail on
+            _migrate_vakken_vriezer(conn)
+            bad = _fk_problems() - known
+            if bad:
+                raise RuntimeError(f"foreign_key_check na migratie: {sorted(bad)[:5]}")
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
 
     conn.close()

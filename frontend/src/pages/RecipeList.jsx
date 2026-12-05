@@ -4,7 +4,7 @@ import { api } from '../lib/api'
 import { StarRating } from '../components/StarRating'
 import { Badge } from '../components/Badge'
 import { HealthBadge } from '../components/HealthBadge'
-import { Plus, Search, ChefHat, Filter } from 'lucide-react'
+import { Plus, Search, ChefHat, Filter, Archive, ArchiveRestore } from 'lucide-react'
 
 const DIFFICULTIES = ['', 'easy', 'medium', 'hard']
 const DIFF_LABELS = { easy: 'Makkelijk', medium: 'Gemiddeld', hard: 'Moeilijk' }
@@ -17,13 +17,21 @@ export function RecipeList() {
   const [advent, setAdvent] = useState(null)
   const [difficulty, setDifficulty] = useState('')
   const [loading, setLoading] = useState(true)
+  // Archived recipes (e.g. old "(uit de vriezer)" stand-ins) are hidden unless "Archief" is on.
+  const [archive, setArchive] = useState(false)
 
   useEffect(() => {
     setLoading(true)
-    api.getRecipes({ vegetarian, baking, advent, difficulty: difficulty || undefined })
+    api.getRecipes({ vegetarian, baking, advent, difficulty: difficulty || undefined, archived: archive ? true : undefined })
       .then(setRecipes)
       .finally(() => setLoading(false))
-  }, [vegetarian, baking, advent, difficulty])
+  }, [vegetarian, baking, advent, difficulty, archive])
+
+  async function restore(e, r) {
+    e.preventDefault()
+    await api.unarchiveRecipe(r.id)
+    setRecipes(list => list.filter(x => x.id !== r.id))
+  }
 
   const filtered = recipes.filter(r =>
     r.name.toLowerCase().includes(search.toLowerCase())
@@ -31,7 +39,7 @@ export function RecipeList() {
 
   // Highlights only on the plain, unfiltered list (they'd be confusing next
   // to search results).
-  const showHighlights = !loading && !search && vegetarian === null && baking === null && advent === null && !difficulty
+  const showHighlights = !loading && !archive && !search && vegetarian === null && baking === null && advent === null && !difficulty
   const recent = recipes.filter(r => r.last_cooked)
     .sort((a, b) => b.last_cooked.localeCompare(a.last_cooked)).slice(0, 8)
   const topRated = recipes.filter(r => r.avg_rating)
@@ -91,7 +99,16 @@ export function RecipeList() {
             {DIFF_LABELS[d]}
           </button>
         ))}
+        <button
+          onClick={() => setArchive(a => !a)}
+          aria-pressed={archive}
+          className={`px-3 py-1.5 rounded-full text-sm font-medium border transition flex items-center gap-1
+            ${archive ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-500 border-gray-200'}`}
+        >
+          <Archive size={13} /> Toon archief
+        </button>
       </div>
+      {archive && <p className="text-xs text-gray-500 mb-3">Gearchiveerde recepten: niet in lijsten, kiezers en suggesties. Beoordelingen blijven bewaard.</p>}
 
       {showHighlights && (
         <>
@@ -139,6 +156,11 @@ export function RecipeList() {
                   {r.difficulty && <Badge color="amber">{DIFF_LABELS[r.difficulty]}</Badge>}
                 </div>
               </div>
+              {r.archived_at && (
+                <button onClick={(e) => restore(e, r)} className="self-center flex items-center gap-1 text-xs text-green-700 border border-green-600 px-2 py-1 rounded-lg shrink-0">
+                  <ArchiveRestore size={12} /> Terugzetten
+                </button>
+              )}
             </Link>
           ))}
         </div>

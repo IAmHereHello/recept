@@ -87,6 +87,7 @@ class RecipeOut(RecipeIn):
     health_rationale: Optional[str] = None
     health_tip: Optional[str] = None
     health_scored_at: Optional[str] = None
+    archived_at: Optional[str] = None
 
 
 class CookSessionIn(BaseModel):
@@ -226,6 +227,8 @@ class Slot(str, Enum):
 
 
 class PlanSlotIn(BaseModel):
+    # recipe_id may be None with a freezer_item_id: a freezer stock dish
+    # without a recipe. With only a freezer_item_id, the item's recipe is used.
     recipe_id: Optional[int] = None
     portions_michael: float = Field(1, ge=0, le=20)
     portions_rachel: float = Field(1, ge=0, le=20)
@@ -283,7 +286,7 @@ class GroceryRequest(BaseModel):
 class FreezerItemIn(BaseModel):
     recipe_id: int
     cook_session_id: Optional[int] = None
-    portions_total: int = Field(..., gt=0)
+    portions_total: float = Field(..., gt=0)
     frozen_at: Optional[str] = None
     expires_at: Optional[str] = None
     added_by: Optional[User] = None
@@ -291,19 +294,30 @@ class FreezerItemIn(BaseModel):
 
 class FreezerItemOut(BaseModel):
     id: int
-    recipe_id: int
+    # Items without a recipe (stock added by hand) have recipe_id None; then
+    # recipe_name is the item's own name, so old clients keep showing a name.
+    recipe_id: Optional[int] = None
     recipe_name: str
     cook_session_id: Optional[int] = None
-    portions_total: int
-    portions_remaining: int
+    portions_total: float
+    portions_remaining: float
     frozen_at: str
     expires_at: str
     added_by: Optional[User] = None
     created_at: str
+    kind: str = "gerecht"
+    name: Optional[str] = None
+    unit: str = "portie"
+    kcal_per_portion: Optional[float] = None
+    protein_per_portion: Optional[float] = None
+    estimated: bool = False
+    catalog_id: Optional[int] = None
+    auto_use: bool = True
+    note: Optional[str] = None
 
 
 class FreezerConsumeIn(BaseModel):
-    portions: int = Field(..., gt=0)
+    portions: float = Field(..., gt=0)
 
 
 class FreezerExpiresIn(BaseModel):
