@@ -93,6 +93,10 @@ export const api = {
   createPreference: (data) => req('POST', '/preferences/', data),
   updatePreference: (id, data) => req('PUT', `/preferences/${id}`, data),
   deletePreference: (id) => req('DELETE', `/preferences/${id}`),
+  getVriezerMigratie: () => req('GET', '/opschonen/vriezer/voorstel'),
+  runVriezerMigratie: (keuzes) => req('POST', '/opschonen/vriezer/uitvoeren', { keuzes }),
+  getCatalogusOpschonen: () => req('GET', '/opschonen/catalogus/voorstel'),
+  runCatalogusOpschonen: (groepen) => req('POST', '/opschonen/catalogus/uitvoeren', { groepen }),
   importJson: (kind, payload) => req('POST', `/import/json/${kind}`, payload),
   getExport: (week) => req('GET', `/export${week ? `?week=${week}` : ''}`),
 

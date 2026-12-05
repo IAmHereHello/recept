@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { BookOpen, Settings, Library, Route as RouteIcon, Trophy, Upload, ChevronRight } from 'lucide-react'
+import { BookOpen, Settings, Library, Route as RouteIcon, Trophy, Upload, ChevronRight, Sparkles } from 'lucide-react'
 
 const MEER_ITEMS = [
   { to: '/recipes', icon: BookOpen, label: 'Recepten', sub: 'Alle recepten, recent gekookt en best beoordeeld' },
@@ -7,6 +7,7 @@ const MEER_ITEMS = [
   { to: '/boodschappen/catalogus', icon: Library, label: 'Boodschappen-catalogus', sub: 'Ingrediënten, AH-producten, meestal in huis' },
   { to: '/boodschappen/instellingen', icon: RouteIcon, label: 'Afdelingen (looproute)', sub: 'Volgorde van de winkel' },
   { to: '/punten/instellingen', icon: Trophy, label: 'Punten-instellingen', sub: 'Activiteiten, regels en mijlpalen' },
+  { to: '/opschonen', icon: Sparkles, label: 'Opschonen', sub: 'Vriezer-recepten omzetten en dubbele catalogusnamen samenvoegen' },
   { to: '/importeren', icon: Upload, label: 'Importeren', sub: 'Recepten, planning, punten, catalogus of workoutschema uit JSON' },
 ]
 
