@@ -147,12 +147,24 @@ def slot_meals(conn: Connection, start: str, end: str) -> list[dict]:
 
 def slot_dishes(conn: Connection, iso: str, slot: str) -> list[dict]:
     """Dishes in one slot, grouped: [{kind, recipe_id, freezer_item_id, name,
-    label, michael, rachel, source, kcal_michael, kcal_rachel}]. The shared dish comes
-    first (also when nobody eats it any more, so the planner can show it)."""
+    label, michael, rachel, source, kcal_michael, kcal_rachel}]. The shared dish
+    comes first. A dish nobody eats (all portions 0) is not listed."""
+    return dishes_by_slot(conn, iso, iso).get((iso, slot), [])
+
+
+def dishes_by_slot(conn: Connection, start: str, end: str,
+                   meals: Optional[list[dict]] = None) -> dict[tuple, list[dict]]:
+    """(date, slot) -> slot_dishes for every slot in the period, from one
+    slot_meals read (pass `meals` to reuse one)."""
+    per: dict[tuple, list] = defaultdict(list)
+    for m in (meals if meals is not None else slot_meals(conn, start, end)):
+        per[(m["date"], m["slot"])].append(m)
+    return {k: _group_dishes(v) for k, v in per.items()}
+
+
+def _group_dishes(slot_meal_list: list[dict]) -> list[dict]:
     dishes: list[dict] = []
-    for m in slot_meals(conn, iso, iso):
-        if m["slot"] != slot:
-            continue
+    for m in slot_meal_list:
         if m["kind"] == "elders":
             key = ("elders", m["person"])
         else:
@@ -162,9 +174,11 @@ def slot_dishes(conn: Connection, iso: str, slot: str) -> list[dict]:
             hit = {"_key": key, "kind": m["kind"], "recipe_id": m["recipe_id"],
                    "freezer_item_id": m["freezer_item_id"], "name": m["name"], "label": m["label"],
                    "source": m["source"], "michael": 0, "rachel": 0,
-                   "kcal_michael": None, "kcal_rachel": None, "kcal_geschat": False}
+                   "kcal_michael": None, "kcal_rachel": None, "kcal_geschat": False, "personen": []}
             dishes.append(hit)
         hit[m["person"]] += m["portions"]
+        if m["person"] not in hit["personen"]:
+            hit["personen"].append(m["person"])
         hit[f"kcal_{m['person']}"] = m["kcal"]
         hit["kcal_geschat"] = hit["kcal_geschat"] or m["kcal_estimated"]
         if m["source"] == "gedeeld":
@@ -411,7 +425,11 @@ def book_out_until(conn: Connection, until: Optional[date] = None) -> int:
     Idempotent. Returns the number of bookings. Does not commit."""
     until = until or (today() - timedelta(days=1))
     row = conn.execute("SELECT value FROM app_settings WHERE key = 'vriezer_afgeboekt_tot'").fetchone()
-    done = date.fromisoformat(row[0]) if row else until
+    if not row:
+        # Never booked before: start from now on, nothing retroactive.
+        conn.execute("INSERT INTO app_settings (key, value) VALUES ('vriezer_afgeboekt_tot', ?)", (until.isoformat(),))
+        return 0
+    done = date.fromisoformat(row[0])
     n = 0
     d = done + timedelta(days=1)
     while d <= until:
@@ -452,6 +470,480 @@ def stock_overview(conn: Connection) -> list[dict]:
         it["reserveringen"] = [{k: a.get(k) for k in ("date", "slot", "person", "recipe_id", "amount", "short")}
                                for a in res]
         out.append(it)
+    return out
+
+
+def unbook_meal(conn: Connection, freezer_item_id: int, iso: str, slot: str) -> int:
+    """Undo book_out_meal (uithalen reminder un-ticked): give the stock back."""
+    n = 0
+    for u in conn.execute(
+            """SELECT * FROM freezer_usage WHERE item_id = ? AND date = ? AND slot = ? AND reason = 'uithalen'""",
+            (freezer_item_id, iso, slot)).fetchall():
+        conn.execute("DELETE FROM freezer_usage WHERE id = ?", (u["id"],))
+        conn.execute(
+            """UPDATE freezer_items SET portions_remaining = portions_remaining + ?,
+               updated_at = datetime('now', 'localtime') WHERE id = ?""", (u["amount"], freezer_item_id))
+        n += 1
+    return n
+
+
+# ------------------------------------------------------------------ labels
+
+SHORT_DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"]
+SHORT_MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
+PERSON_NAMES = {"michael": "Michael", "rachel": "Rachel"}
+
+
+def moment_label(iso: Optional[str], slot: Optional[str] = None) -> str:
+    """'wo 9 dec diner'."""
+    if not iso:
+        return ""
+    d = date.fromisoformat(iso)
+    out = f"{SHORT_DAYS[d.weekday()]} {d.day} {SHORT_MONTHS[d.month - 1]}"
+    return f"{out} {slot}" if slot else out
+
+
+def fmt_num(x: Optional[float]) -> str:
+    if x is None:
+        return ""
+    return f"{round(x, 2):g}".replace(".", ",")
+
+
+# ------------------------------------------------------------------ freezer stock items
+
+FREEZER_KINDS = ("gerecht", "ingredient")
+FREEZER_ITEM_KEYS = {"soort", "naam", "recept", "recept_id", "hoeveelheid", "porties", "totaal", "eenheid",
+                     "kcal_per_portie", "eiwit_per_portie", "geschat", "ingevroren_op", "houdbaar_tot",
+                     "automatisch_gebruiken", "notitie", "catalogus_id", "toegevoegd_door", "id"}
+DEFAULT_MONTHS = {"gerecht": 3, "ingredient": 6}
+
+
+def _add_months(d: date, months: int) -> date:
+    import calendar
+    total = d.month - 1 + months
+    year, month = d.year + total // 12, total % 12 + 1
+    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
+
+
+def _norm(t: Optional[str]) -> str:
+    return " ".join((t or "").strip().lower().split())
+
+
+def _num_field(raw: dict, key: str, label: str, errors: list, minimum: float = 0,
+               strict_positive=False) -> Optional[float]:
+    v = raw.get(key)
+    if v in (None, ""):
+        return None
+    if isinstance(v, bool):
+        errors.append(f"{label}: '{key}' moet een getal zijn")
+        return None
+    try:
+        f = float(str(v).replace(",", "."))
+    except ValueError:
+        errors.append(f"{label}: '{key}' moet een getal zijn")
+        return None
+    if f < minimum or (strict_positive and f <= 0) or f > 100000:
+        errors.append(f"{label}: '{key}' moet {'groter dan' if strict_positive else 'minstens'} {minimum:g} zijn")
+        return None
+    return f
+
+
+def validate_freezer_item(conn: Connection, raw, label: str, errors: list, warnings: list,
+                          existing: Optional[dict] = None) -> Optional[dict]:
+    """A freezer stock item from Dutch keys (API, form, import) -> column
+    dict for save_freezer_item, or None with errors filled.
+
+    Keys: soort (gerecht|ingredient), naam, recept (titel of id) / recept_id,
+    hoeveelheid (or porties: what is in the freezer now), totaal, eenheid
+    (portie|g|ml|stuk), kcal_per_portie, eiwit_per_portie, geschat,
+    ingevroren_op, houdbaar_tot, automatisch_gebruiken, notitie, catalogus_id,
+    toegevoegd_door. With `existing` (a freezer_items row as dict) missing keys
+    keep their current value (edit)."""
+    if not isinstance(raw, dict):
+        errors.append(f"{label}: moet een object zijn")
+        return None
+    n = len(errors)
+    extra = set(raw) - FREEZER_ITEM_KEYS
+    if extra:
+        warnings.append(f"{label}: onbekende velden genegeerd: {', '.join(sorted(extra))}")
+    ex = existing or {}
+    kind = raw.get("soort", ex.get("kind") or "gerecht")
+    if kind in ("ingrediënt", "ingredienten", "ingrediënten"):
+        kind = "ingredient"
+    if kind not in FREEZER_KINDS:
+        errors.append(f"{label}: 'soort' moet gerecht of ingredient zijn")
+        kind = "gerecht"
+
+    recipe = None
+    rid = ex.get("recipe_id")
+    ref = raw.get("recept_id", raw.get("recept")) if ("recept_id" in raw or "recept" in raw) else "__keep__"
+    if ref != "__keep__":
+        if ref in (None, ""):
+            rid = None
+        elif isinstance(ref, bool):
+            errors.append(f"{label}: 'recept' moet een titel of id zijn")
+        elif isinstance(ref, (int, float)) or (isinstance(ref, str) and ref.strip().isdigit()):
+            row = conn.execute("SELECT id FROM recipes WHERE id = ?", (int(ref),)).fetchone()
+            if not row:
+                errors.append(f"{label}: recept met id {int(ref)} bestaat niet")
+            rid = int(ref) if row else None
+        elif isinstance(ref, str):
+            key = _norm(ref)
+            rid = next((r["id"] for r in conn.execute("SELECT id, name FROM recipes ORDER BY archived_at IS NOT NULL, id")
+                        if _norm(r["name"]) == key), None)
+            if rid is None:
+                if "naam" in raw or ex:
+                    warnings.append(f"{label}: recept '{ref}' niet gevonden; opgeslagen zonder recept")
+                else:
+                    errors.append(f"{label}: recept '{ref}' niet gevonden (geef 'naam' voor iets zonder recept)")
+        else:
+            errors.append(f"{label}: 'recept' moet een titel of id zijn")
+    if rid:
+        recipe = conn.execute("SELECT id, name, freezer_months, kcal_per_portion, protein_per_portion FROM recipes "
+                              "WHERE id = ?", (rid,)).fetchone()
+
+    name = raw.get("naam", ex.get("name"))
+    if name is not None and not isinstance(name, str):
+        errors.append(f"{label}: 'naam' moet tekst zijn")
+        name = None
+    name = " ".join((name or "").split()) or (recipe["name"] if recipe else None)
+    if not name:
+        errors.append(f"{label}: 'naam' ontbreekt")
+    elif len(name) > 120:
+        errors.append(f"{label}: 'naam' is te lang (max 120 tekens)")
+
+    unit = raw.get("eenheid", ex.get("unit") or ("portie" if kind == "gerecht" else "g"))
+    unit = {"porties": "portie", "gram": "g", "stuks": "stuk"}.get(unit, unit)
+    if unit not in FREEZER_UNITS:
+        errors.append(f"{label}: 'eenheid' moet portie, g, ml of stuk zijn")
+
+    qty_key = "hoeveelheid" if "hoeveelheid" in raw else "porties"
+    qty = _num_field(raw, qty_key, label, errors)
+    remaining = qty if qty is not None else ex.get("portions_remaining")
+    if remaining is None and len(errors) == n:
+        errors.append(f"{label}: 'hoeveelheid' ontbreekt")
+    total = _num_field(raw, "totaal", label, errors, strict_positive=True)
+    if total is None:
+        total = max(ex.get("portions_total") or 0, remaining or 0)
+    if remaining is not None and total is not None and remaining > total:
+        total = remaining
+    if total is not None and total <= 0 and len(errors) == n:
+        errors.append(f"{label}: 'hoeveelheid' moet groter dan 0 zijn")
+
+    kcal = _num_field(raw, "kcal_per_portie", label, errors) if "kcal_per_portie" in raw else ex.get(
+        "kcal_per_portion", recipe["kcal_per_portion"] if recipe and not ex else None)
+    prot = _num_field(raw, "eiwit_per_portie", label, errors) if "eiwit_per_portie" in raw else ex.get(
+        "protein_per_portion", recipe["protein_per_portion"] if recipe and not ex else None)
+    estimated = bool(raw["geschat"]) if "geschat" in raw else bool(ex.get("estimated", 0))
+    auto_use = bool(raw["automatisch_gebruiken"]) if "automatisch_gebruiken" in raw else bool(ex.get("auto_use", 1))
+
+    def _d(key, current):
+        v = raw.get(key, current)
+        if v in (None, ""):
+            return None
+        try:
+            return date.fromisoformat(str(v).strip()[:10]).isoformat()
+        except ValueError:
+            errors.append(f"{label}: '{key}' is geen geldige datum (JJJJ-MM-DD)")
+            return None
+
+    frozen = _d("ingevroren_op", ex.get("frozen_at")) or today().isoformat()
+    expires = _d("houdbaar_tot", ex.get("expires_at"))
+    if not expires:
+        months = (recipe["freezer_months"] if recipe and recipe["freezer_months"] else DEFAULT_MONTHS[kind])
+        expires = _add_months(date.fromisoformat(frozen), months).isoformat()
+    note = raw.get("notitie", ex.get("note"))
+    if note is not None and not isinstance(note, str):
+        errors.append(f"{label}: 'notitie' moet tekst zijn")
+        note = None
+    added_by = raw.get("toegevoegd_door", ex.get("added_by"))
+    if added_by not in (None, *PERSONS):
+        errors.append(f"{label}: 'toegevoegd_door' moet michael of rachel zijn")
+    catalog_id = ex.get("catalog_id") if ex and _norm(ex.get("name")) == _norm(name) else None
+    if raw.get("catalogus_id") not in (None, ""):
+        try:
+            catalog_id = int(raw["catalogus_id"])
+        except (TypeError, ValueError):
+            errors.append(f"{label}: 'catalogus_id' moet een getal zijn")
+        else:
+            if not conn.execute("SELECT 1 FROM ingredient_catalog WHERE id = ?", (catalog_id,)).fetchone():
+                errors.append(f"{label}: catalogus_id {catalog_id} bestaat niet")
+    if len(errors) > n:
+        return None
+    return {"kind": kind, "name": name, "recipe_id": rid, "portions_total": total,
+            "portions_remaining": remaining, "unit": unit, "kcal_per_portion": kcal,
+            "protein_per_portion": prot, "estimated": int(estimated), "catalog_id": catalog_id,
+            "auto_use": int(auto_use), "note": (note or "").strip() or None, "frozen_at": frozen,
+            "expires_at": expires, "added_by": added_by}
+
+
+def save_freezer_item(conn: Connection, item: dict, item_id: Optional[int] = None) -> int:
+    """Insert (item_id None) or update a freezer stock item from
+    validate_freezer_item's dict. Loose ingredients get a catalog link from
+    their name (made when missing). Does not commit. Returns the id."""
+    if item["kind"] == "ingredient" and not item.get("catalog_id"):
+        from app.shopping import create_catalog_item, resolve_catalog_id
+        item["catalog_id"] = resolve_catalog_id(conn, item["name"]) or create_catalog_item(conn, item["name"])
+    cols = ("kind", "name", "recipe_id", "portions_total", "portions_remaining", "unit", "kcal_per_portion",
+            "protein_per_portion", "estimated", "catalog_id", "auto_use", "note", "frozen_at", "expires_at",
+            "added_by")
+    vals = [item.get(c) for c in cols]
+    if item_id is None:
+        return conn.execute(f"INSERT INTO freezer_items ({', '.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                            vals).lastrowid
+    conn.execute(f"UPDATE freezer_items SET {', '.join(c + ' = ?' for c in cols)}, "
+                 f"updated_at = datetime('now', 'localtime') WHERE id = ?", (*vals, item_id))
+    return item_id
+
+
+def write_freezer_item(conn: Connection, raw: dict, item_id: Optional[int] = None,
+                       label: str = "Vriezeritem") -> tuple[Optional[int], list, list]:
+    """validate + save in one call: (id or None, errors, warnings). For imports."""
+    errors: list = []
+    warnings: list = []
+    existing = None
+    if item_id is not None:
+        row = conn.execute("SELECT * FROM freezer_items WHERE id = ?", (item_id,)).fetchone()
+        if not row:
+            return None, [f"{label}: vriezeritem {item_id} bestaat niet"], warnings
+        existing = dict(row)
+    item = validate_freezer_item(conn, raw, label, errors, warnings, existing)
+    if item is None:
+        return None, errors, warnings
+    return save_freezer_item(conn, item, item_id), errors, warnings
+
+
+def take_out(conn: Connection, item_id: int, amount: float, person: Optional[str] = None,
+             reason: str = "handmatig", iso: Optional[str] = None) -> None:
+    """Take stock out by hand (recorded in freezer_usage). Does not commit."""
+    import uuid
+    conn.execute(
+        """INSERT INTO freezer_usage (item_id, usage_key, date, slot, person, recipe_id, amount, unit, reason)
+           SELECT id, ?, ?, NULL, ?, recipe_id, ?, unit, ? FROM freezer_items WHERE id = ?""",
+        (f"h:{item_id}:{uuid.uuid4().hex}", iso or today().isoformat(), person, amount, reason, item_id))
+    conn.execute("""UPDATE freezer_items SET portions_remaining = max(0, portions_remaining - ?),
+                    updated_at = datetime('now', 'localtime') WHERE id = ?""", (amount, item_id))
+
+
+def usage_out(r) -> dict:
+    return {"id": r["id"], "vriezer_id": r["item_id"], "naam": r["item_name"] if "item_name" in r.keys() else None,
+            "datum": r["date"], "vak": r["slot"], "persoon": r["person"], "recept_id": r["recipe_id"],
+            "hoeveelheid": r["amount"], "eenheid": r["unit"], "reden": r["reason"],
+            "moment": moment_label(r["date"], r["slot"]), "geboekt_op": r["created_at"]}
+
+
+def freezer_history(conn: Connection, item_id: Optional[int] = None, since: Optional[str] = None,
+                    limit: int = 200) -> list[dict]:
+    """What was taken out of the freezer stock, newest first."""
+    q = """SELECT fu.*, fi.name AS item_name FROM freezer_usage fu JOIN freezer_items fi ON fi.id = fu.item_id
+           WHERE 1=1"""
+    args: list = []
+    if item_id is not None:
+        q += " AND fu.item_id = ?"
+        args.append(item_id)
+    if since:
+        q += " AND COALESCE(fu.date, substr(fu.created_at, 1, 10)) >= ?"
+        args.append(since)
+    q += " ORDER BY COALESCE(fu.date, fu.created_at) DESC, fu.id DESC LIMIT ?"
+    args.append(limit)
+    return [usage_out(r) for r in conn.execute(q, args)]
+
+
+def freezer_item_out(conn: Connection, it: dict, history: bool = True) -> dict:
+    """Dutch API shape of a freezer item (a stock_overview entry or a plain row)."""
+    recipes = {}
+    if it.get("recipe_id"):
+        r = conn.execute("SELECT name, archived_at FROM recipes WHERE id = ?", (it["recipe_id"],)).fetchone()
+        recipes = dict(r) if r else {}
+    cat = None
+    if it.get("catalog_id"):
+        c = conn.execute("SELECT name FROM ingredient_catalog WHERE id = ?", (it["catalog_id"],)).fetchone()
+        cat = c["name"] if c else None
+    res = it.get("reserveringen", [])
+    rec_names = {}
+    for a in res:
+        if a.get("recipe_id") and a["recipe_id"] not in rec_names:
+            row = conn.execute("SELECT name FROM recipes WHERE id = ?", (a["recipe_id"],)).fetchone()
+            rec_names[a["recipe_id"]] = row["name"] if row else None
+    out = {
+        "id": it["id"], "soort": it["kind"], "naam": it["name"], "recept_id": it.get("recipe_id"),
+        "recept": recipes.get("name"), "recept_gearchiveerd": bool(recipes.get("archived_at")),
+        "hoeveelheid": it["portions_remaining"], "totaal": it["portions_total"], "eenheid": it["unit"],
+        "kcal_per_portie": it.get("kcal_per_portion"), "eiwit_per_portie": it.get("protein_per_portion"),
+        "geschat": bool(it.get("estimated")), "ingevroren_op": it.get("frozen_at"),
+        "houdbaar_tot": it.get("expires_at"), "automatisch_gebruiken": bool(it.get("auto_use")),
+        "catalogus_id": it.get("catalog_id"), "catalogus_naam": cat, "notitie": it.get("note"),
+        "toegevoegd_door": it.get("added_by"),
+        "gereserveerd": it.get("gereserveerd", 0.0),
+        "vrij": it.get("vrij", it["portions_remaining"]),
+        "reserveringen": [{
+            "datum": a["date"], "vak": a.get("slot"), "persoon": a.get("person"),
+            "recept_id": a.get("recipe_id"), "recept": rec_names.get(a.get("recipe_id")),
+            "hoeveelheid": a["amount"], "tekort": a.get("short") or 0,
+            "moment": moment_label(a["date"], a.get("slot")),
+        } for a in res],
+    }
+    if history:
+        out["geschiedenis"] = freezer_history(conn, it["id"], limit=20)
+    return out
+
+
+def freezer_stock(conn: Connection) -> dict:
+    """Vriezervoorraad for the API / page: two sections with reserved and free amounts."""
+    items = [freezer_item_out(conn, it) for it in stock_overview(conn)]
+    row = conn.execute("SELECT value FROM app_settings WHERE key = 'vriezer_afgeboekt_tot'").fetchone()
+    return {"gerechten": [i for i in items if i["soort"] == "gerecht"],
+            "ingredienten": [i for i in items if i["soort"] == "ingredient"],
+            "afgeboekt_tot": row[0] if row else None}
+
+
+# ------------------------------------------------------------------ per person choices
+
+def person_rows(conn: Connection, start: str, end: str) -> dict[tuple, dict]:
+    """(date, slot, person) -> plan_slot_persons row with recipe/freezer names."""
+    return {(r["date"], r["slot"], r["person"]): dict(r) for r in conn.execute(
+        """SELECT psp.*, r.name AS recipe_name, fi.name AS freezer_name, fi.unit AS freezer_unit
+           FROM plan_slot_persons psp
+           LEFT JOIN recipes r ON r.id = psp.recipe_id
+           LEFT JOIN freezer_items fi ON fi.id = psp.freezer_item_id
+           WHERE psp.date BETWEEN ? AND ?""", (start, end))}
+
+
+def person_out(row: Optional[dict]) -> Optional[dict]:
+    """API shape of one person's deviation, or None (eats the shared dish)."""
+    if not row:
+        return None
+    name = row.get("recipe_name") or row.get("freezer_name") or row.get("label")
+    if row["kind"] == "elders":
+        name = row.get("label") or "Elders"
+    return {"soort": row["kind"], "recept_id": row.get("recipe_id"), "recept": row.get("recipe_name"),
+            "vriezer_id": row.get("freezer_item_id"), "vriezer_naam": row.get("freezer_name"),
+            "naam": name, "porties": row["portions"], "label": row.get("label"), "kcal": row.get("kcal"),
+            "eiwit": row.get("protein"), "notitie": row.get("note"),
+            "kcal_geschat": row["kind"] == "elders" and row.get("kcal") is not None,
+            "verwijderd": row["kind"] != "elders" and not row.get("recipe_id") and not row.get("freezer_item_id")}
+
+
+PERSON_CHOICES = ("gedeeld", "niets", "recept", "vriezer", "elders")
+
+
+def validate_person_choice(conn: Connection, raw, label: str, errors: list) -> Optional[dict]:
+    """{soort: gedeeld|niets|recept|vriezer|elders, recept_id, vriezer_id,
+    porties, label, kcal, eiwit, notitie} -> clean dict or None."""
+    if not isinstance(raw, dict):
+        errors.append(f"{label}: moet een object zijn")
+        return None
+    n = len(errors)
+    kind = raw.get("soort")
+    if kind not in PERSON_CHOICES:
+        errors.append(f"{label}: 'soort' moet gedeeld, niets, recept, vriezer of elders zijn")
+        return None
+    out = {"soort": kind, "recept_id": None, "vriezer_id": None, "label": None, "kcal": None, "eiwit": None,
+           "notitie": None}
+    portions = _num_field(raw, "porties", label, errors)
+    out["porties"] = 1.0 if portions is None else portions
+    if kind == "recept":
+        rid = raw.get("recept_id")
+        if rid is None and isinstance(raw.get("recept"), str):
+            key = _norm(raw["recept"])
+            rid = next((r["id"] for r in conn.execute("SELECT id, name FROM recipes ORDER BY archived_at IS NOT NULL, id")
+                        if _norm(r["name"]) == key), None)
+            if rid is None:
+                errors.append(f"{label}: recept '{raw['recept']}' niet gevonden")
+        elif not isinstance(rid, int) or isinstance(rid, bool) or not conn.execute(
+                "SELECT 1 FROM recipes WHERE id = ?", (rid,)).fetchone():
+            errors.append(f"{label}: recept_id ontbreekt of bestaat niet")
+        out["recept_id"] = rid
+    elif kind == "vriezer":
+        fid = raw.get("vriezer_id")
+        if not isinstance(fid, int) or isinstance(fid, bool) or not conn.execute(
+                "SELECT 1 FROM freezer_items WHERE id = ?", (fid,)).fetchone():
+            errors.append(f"{label}: vriezer_id ontbreekt of bestaat niet")
+        out["vriezer_id"] = fid
+    elif kind == "elders":
+        out["kcal"] = _num_field(raw, "kcal", label, errors)
+        out["eiwit"] = _num_field(raw, "eiwit", label, errors)
+        lab = raw.get("label")
+        if lab is not None and not isinstance(lab, str):
+            errors.append(f"{label}: 'label' moet tekst zijn")
+            lab = None
+        out["label"] = (lab or "").strip()[:80] or None
+    if kind in ("recept", "vriezer") and out["porties"] <= 0:
+        errors.append(f"{label}: 'porties' moet groter dan 0 zijn")
+    note = raw.get("notitie")
+    out["notitie"] = note.strip()[:200] or None if isinstance(note, str) else None
+    if len(errors) > n:
+        return None
+    return out
+
+
+def apply_person_choice(conn: Connection, iso: str, slot: str, person: str, choice: dict) -> None:
+    """Write a validated person choice. gedeeld: back to the shared dish
+    (restore_shared with porties); niets: no deviation and 0 shared portions.
+    Does not commit."""
+    kind = choice["soort"]
+    if kind == "gedeeld":
+        set_person(conn, iso, slot, person, None)
+        restore_shared(conn, iso, slot, person, choice.get("porties") or 1)
+    elif kind == "niets":
+        set_person(conn, iso, slot, person, None)
+        restore_shared(conn, iso, slot, person, 0)
+    else:
+        set_person(conn, iso, slot, person, kind, recipe_id=choice.get("recept_id"),
+                   freezer_item_id=choice.get("vriezer_id"), portions=choice.get("porties") or 1,
+                   label=choice.get("label"), kcal=choice.get("kcal"), protein=choice.get("eiwit"),
+                   note=choice.get("notitie"))
+
+
+def dishes_out(dishes: list[dict]) -> list[dict]:
+    return [{**d, "soort": d["kind"], "naam": d["name"], "vriezer_id": d["freezer_item_id"]} for d in dishes]
+
+
+def totals_text(totals: dict) -> str:
+    """'Michael 1.850 kcal · Rachel 1.420 + ca. 900 geschat · 1 vak onbekend'."""
+    def n(x):
+        return f"{x:,}".replace(",", ".")
+    parts = []
+    unknown = 0
+    for p in PERSONS:
+        t = totals[p]
+        if not t["kcal_bekend"] and not t["kcal_geschat"] and not t["onbekend"]:
+            continue
+        txt = f"{PERSON_NAMES[p]} {n(t['kcal_bekend'])}"
+        if t["kcal_geschat"]:
+            txt += f" + ca. {n(t['kcal_geschat'])} geschat"
+        else:
+            txt += " kcal"
+        parts.append(txt)
+        unknown += len(t["onbekend"])
+    if unknown:
+        parts.append(f"{unknown} {'vak' if unknown == 1 else 'vakken'} onbekend")
+    return " · ".join(parts)
+
+
+def slot_export(conn: Connection, start: str, end: str) -> list[dict]:
+    """Per slot with something in it (for export): [{datum, vak, gedeeld,
+    personen: {michael, rachel}, gerechten}] where gedeeld is the plan_slots
+    dish ({recept_id, recept, vriezer_id, vriezer_naam, michael, rachel}) or None."""
+    shared = {(r["date"], r["slot"]): dict(r) for r in conn.execute(
+        """SELECT ps.*, r.name AS recipe_name, fi.name AS freezer_name FROM plan_slots ps
+           LEFT JOIN recipes r ON r.id = ps.recipe_id LEFT JOIN freezer_items fi ON fi.id = ps.freezer_item_id
+           WHERE ps.date BETWEEN ? AND ?""", (start, end))}
+    persons = person_rows(conn, start, end)
+    all_meals = slot_meals(conn, start, end)
+    dishes = dishes_by_slot(conn, start, end, all_meals)
+    keys = set(shared) | {(d, s) for d, s, _ in persons}
+    out = []
+    for d, s in sorted(keys, key=lambda k: (k[0], SLOT_ORDER[k[1]])):
+        ps = shared.get((d, s))
+        g = None
+        if ps and (ps["recipe_id"] or ps["freezer_item_id"]):
+            g = {"recept_id": ps["recipe_id"], "recept": ps["recipe_name"], "vriezer_id": ps["freezer_item_id"],
+                 "vriezer_naam": ps["freezer_name"], "michael": ps["portions_michael"],
+                 "rachel": ps["portions_rachel"]}
+        out.append({"datum": d, "vak": s, "gedeeld": g,
+                    "personen": {p: person_out(persons.get((d, s, p))) for p in PERSONS},
+                    "gerechten": dishes_out(dishes.get((d, s), []))})
     return out
 
 
