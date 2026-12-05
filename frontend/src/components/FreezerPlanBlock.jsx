@@ -127,7 +127,12 @@ function ReminderRow({ r, recipes, settings, onChanged, editable = true }) {
             <span className="capitalize">{r.soort}</span>
             {r.automatisch && <span>uit planner</span>}
             {r.gemist && <span className="text-red-600">niet verstuurd (te laat)</span>}
+            {r.koppeling?.status === 'gekoppeld' && <span className="text-green-700">volgt de planning</span>}
+            {r.koppeling?.status === 'vervallen' && <span className="text-amber-700">vervallen: {r.koppeling.notitie}</span>}
           </div>
+          {r.koppeling?.notitie?.startsWith('verplaatst') && (
+            <div className="text-[11px] text-gray-400 mt-0.5">{r.koppeling.notitie}</div>
+          )}
         </div>
         <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${STATUS_CLASS[r.status]}`}>{STATUS_LABEL[r.status]}</span>
       </div>
@@ -215,6 +220,18 @@ export function FreezerPlanBlock() {
           {plan.komend.map(r => (
             <ReminderRow key={r.id} r={r} recipes={recipes} settings={plan.instellingen} onChanged={load} />
           ))}
+        </div>
+      )}
+      {plan && plan.vervallen?.length > 0 && (
+        <div className="mt-3" data-testid="reminders-lapsed">
+          <p className="text-xs text-gray-500 mb-1">
+            Vervallen ({plan.vervallen.length}): het gerecht staat niet meer in de planning. Komt het terug, dan komt de herinnering ook terug.
+          </p>
+          <div className="space-y-2">
+            {plan.vervallen.map(r => (
+              <ReminderRow key={r.id} r={r} recipes={recipes} settings={plan.instellingen} onChanged={load} />
+            ))}
+          </div>
         </div>
       )}
       {plan && plan.geschiedenis.length > 0 && (
