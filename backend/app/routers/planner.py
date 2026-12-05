@@ -546,12 +546,19 @@ def grocery_list(body: GroceryRequest, conn: Connection = Depends(get_db)):
     end = (date.fromisoformat(ws) + timedelta(days=6)).isoformat()
     start = max(ws, today)
 
-    plan_rows = conn.execute(
-        """SELECT ps.recipe_id, ps.portions_michael, ps.portions_rachel, r.portions
-           FROM plan_slots ps JOIN recipes r ON r.id = ps.recipe_id
-           WHERE ps.date BETWEEN ? AND ?""",
-        (start, end),
-    ).fetchall()
+    # Shared dishes and each person's own recipe (not freezer meals or eating
+    # elsewhere), one row per slot and recipe.
+    from app import meals
+    yields = {r["id"]: r["portions"] for r in conn.execute("SELECT id, portions FROM recipes")}
+    per_slot: dict[tuple, dict] = {}
+    for m in meals.slot_meals(conn, start, end):
+        if m["kind"] != "recept" or not m["recipe_id"]:
+            continue
+        row = per_slot.setdefault((m["date"], m["slot"], m["recipe_id"]), {
+            "recipe_id": m["recipe_id"], "portions_michael": 0, "portions_rachel": 0,
+            "portions": yields.get(m["recipe_id"])})
+        row[f"portions_{m['person']}"] += m["portions"]
+    plan_rows = list(per_slot.values())
     side_rows = conn.execute(
         "SELECT recipe_id FROM plan_slot_sides WHERE date BETWEEN ? AND ?", (start, end)
     ).fetchall()

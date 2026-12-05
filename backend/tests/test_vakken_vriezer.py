@@ -427,3 +427,19 @@ def test_planner_eaten_button_books_out_once(client, clock):
     clock["now"] = datetime(2026, 12, 7, 1, 0)
     tick()
     assert client.get(f"/freezer/voorraad/{bami['id']}").json()["hoeveelheid"] == 2
+
+
+def test_imported_reminder_links_by_freezer_item_name(client, clock):
+    chili = make_recipe(client, name="Chili")
+    bami = add_stock(client)  # freezer dish without recipe, named Bami
+    client.put(f"/plan/{WEEK}/wed/diner", json={"freezer_item_id": bami["id"]})
+    make_recipe(client, name="Bami")  # the import needs a known recipe title
+    r = client.post("/import/json/vriezerplan", json={"herinneringen": [
+        {"soort": "uithalen", "recept": "Bami", "datum": "2026-12-08", "voor": {"datum": "2026-12-09", "vak": "diner"}},
+        {"soort": "uithalen", "recept": "Chili", "datum": "2026-12-08", "voor": {"datum": "2026-12-09", "vak": "diner"}},
+    ]}).json()
+    assert not r["fouten"], r
+    by = {x["recept"]: x for x in r["items"]}
+    assert by["Bami"]["koppeling"]["status"] == "gekoppeld"
+    assert by["Chili"]["koppeling"]["status"] == "niet_gekoppeld"
+    assert chili
