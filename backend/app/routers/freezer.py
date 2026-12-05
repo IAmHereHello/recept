@@ -47,7 +47,9 @@ def list_freezer_items(conn: Connection = Depends(get_db)):
 
 @router.post("/", response_model=FreezerItemOut, status_code=201)
 def create_freezer_item(body: FreezerItemIn, conn: Connection = Depends(get_db)):
-    recipe = conn.execute("SELECT freezer_months FROM recipes WHERE id = ?", (body.recipe_id,)).fetchone()
+    recipe = conn.execute(
+        "SELECT name, freezer_months, kcal_per_portion, protein_per_portion FROM recipes WHERE id = ?",
+        (body.recipe_id,)).fetchone()
     if not recipe:
         raise HTTPException(404, "Recipe not found")
     frozen_at = date.fromisoformat(body.frozen_at) if body.frozen_at else _today()
@@ -58,10 +60,12 @@ def create_freezer_item(body: FreezerItemIn, conn: Connection = Depends(get_db))
         expires_at = _add_months(frozen_at, months)
     cur = conn.execute(
         """INSERT INTO freezer_items
-           (recipe_id, cook_session_id, portions_total, portions_remaining, frozen_at, expires_at, added_by)
-           VALUES (?,?,?,?,?,?,?)""",
-        (body.recipe_id, body.cook_session_id, body.portions_total, body.portions_total,
-         frozen_at.isoformat(), expires_at.isoformat(), body.added_by)
+           (name, recipe_id, cook_session_id, portions_total, portions_remaining, frozen_at, expires_at, added_by,
+            kcal_per_portion, protein_per_portion)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (recipe["name"], body.recipe_id, body.cook_session_id, body.portions_total, body.portions_total,
+         frozen_at.isoformat(), expires_at.isoformat(), body.added_by,
+         recipe["kcal_per_portion"], recipe["protein_per_portion"])
     )
     conn.commit()
     return _fetch_freezer_item(conn, cur.lastrowid)

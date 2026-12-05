@@ -159,5 +159,8 @@ def test_init_db_creates_freezer_items_table(tmp_path, monkeypatch):
     assert set(cols) == {
         "id", "recipe_id", "cook_session_id", "portions_total", "portions_remaining",
         "frozen_at", "expires_at", "added_by", "created_at",
+        # vriezervoorraad (dec 2026)
+        "kind", "name", "unit", "kcal_per_portion", "protein_per_portion", "estimated", "catalog_id",
+        "auto_use", "note", "updated_at",
     }
     conn.close()
