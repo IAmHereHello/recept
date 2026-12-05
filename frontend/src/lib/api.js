@@ -176,6 +176,9 @@ export const api = {
   addShoppingLine: (listId, data) => req('POST', `/shopping/lists/${listId}/lines`, data),
   updateShoppingLine: (lineId, data) => req('PUT', `/shopping/lines/${lineId}`, data),
   deleteShoppingLine: (lineId) => req('DELETE', `/shopping/lines/${lineId}`),
+  // Manual quantity per line: { aangepast, in_huis } (null clears one); reset clears both.
+  setShoppingLineQuantity: (lineId, data) => req('PUT', `/shopping/lines/${lineId}`, data),
+  resetShoppingLine: (lineId) => req('PUT', `/shopping/lines/${lineId}`, { terugzetten: true }),
   getCatalog: () => req('GET', '/shopping/catalog'),
   updateCatalogItem: (id, data) => req('PUT', `/shopping/catalog/${id}`, data),
   deleteCatalogItem: (id) => req('DELETE', `/shopping/catalog/${id}`),

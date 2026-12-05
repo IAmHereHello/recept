@@ -2,14 +2,18 @@
 
 Pure calculation lives here so it can be tested without HTTP:
 
-* ``planned_batches``: how many whole batches of each recipe a period needs
-  (same batch rule as the old grocery list: sum of planned portions divided
-  by the recipe's yield, rounded up; recipes without a yield count once per
-  slot; side dishes once per slot). Meals eaten from the freezer are skipped.
+* ``recipe_entries``: what to cook in a period, as an exact factor per
+  recipe (meals.recipe_needs: planned portions incl. per-person deviations,
+  or the kookplan when it cooks more; freezer meals and "elders" are not
+  bought) plus side dishes once per slot. No rounding to whole recipes.
 * ``build_lines``: sum ingredients per catalog item and unit. Only the same
   unit is summed; kg/g and l/dl/cl/ml are converted. Pieces are rounded up.
   Amounts without a number ("snufje") become a line without a quantity.
-* ``ah_plan``: how many AH packages to put on the AH list, and the links.
+* ``compute_lines``: build_lines on the exact sums, minus loose freezer
+  ingredients the plan reserves (meals.freezer_allocations), then rounded
+  once per line to a sensible unit step (``neat_quantity``).
+* ``planned_batches``: the old whole-batch rule (kept for old callers only).
+* ``packages_needed`` / ``split_links``: AH package counts and the links.
 
 The ingredient catalog (one row per unique normalized name, plus aliases that
 point to it) gives each ingredient a department, a "usually at home" flag and
@@ -305,11 +309,25 @@ def _merge_duplicate_lines(conn: Connection, catalog_id: int) -> None:
         recipes = list(dict.fromkeys(json.loads(keep["recipes_json"]) + json.loads(r["recipes_json"])))
         checked = 1 if keep["checked"] and r["checked"] else 0
         needed = 1 if keep["needed"] or r["needed"] else 0
+        ff = None if not keep["from_freezer"] and not r["from_freezer"] else \
+            (keep["from_freezer"] or 0) + (r["from_freezer"] or 0)
+        # Manual values: "nodig" adds up (the other line's computed quantity
+        # when it had none), "al in huis" adds up.
+        manual = have = at = None
+        if any(x[k] is not None for x in (keep, r) for k in ("manual_quantity", "have_quantity")):
+            if keep["manual_quantity"] is not None or r["manual_quantity"] is not None:
+                manual = sum((x["manual_quantity"] if x["manual_quantity"] is not None else (x["quantity"] or 0))
+                             for x in (keep, r))
+            if keep["have_quantity"] is not None or r["have_quantity"] is not None:
+                have = (keep["have_quantity"] or 0) + (r["have_quantity"] or 0)
+            at = qty
         conn.execute(
-            "UPDATE shopping_lines SET quantity = ?, recipes_json = ?, checked = ?, needed = ? WHERE id = ?",
-            (qty, json.dumps(recipes), checked, needed, keep["id"]),
+            """UPDATE shopping_lines SET quantity = ?, recipes_json = ?, checked = ?, needed = ?, from_freezer = ?,
+               manual_quantity = ?, have_quantity = ?, computed_at_manual = ? WHERE id = ?""",
+            (qty, json.dumps(recipes), checked, needed, ff, manual, have, at, keep["id"]),
         )
-        keep.update(quantity=qty, recipes_json=json.dumps(recipes), checked=checked, needed=needed)
+        keep.update(quantity=qty, recipes_json=json.dumps(recipes), checked=checked, needed=needed,
+                    from_freezer=ff, manual_quantity=manual, have_quantity=have, computed_at_manual=at)
         conn.execute("DELETE FROM shopping_lines WHERE id = ?", (r["id"],))
 
 
@@ -326,7 +344,9 @@ def default_week(today: date) -> tuple[str, str]:
 # ------------------------------------------------------------------ quantities
 
 def planned_batches(conn: Connection, start: str, end: str) -> dict[int, int]:
-    """recipe_id -> number of whole batches to buy for for the period."""
+    """recipe_id -> number of whole batches for the period (old rule, rounded
+    up to whole recipes). The shopping list no longer uses this (see
+    recipe_entries); kept for old callers."""
     plan_rows = conn.execute(
         """SELECT ps.recipe_id, ps.portions_michael, ps.portions_rachel, r.portions
            FROM plan_slots ps JOIN recipes r ON r.id = ps.recipe_id
@@ -374,13 +394,14 @@ def split_unit(unit: Optional[str]) -> tuple[str, int]:
     return u, 1
 
 
-def build_lines(entries: list[tuple[str, int, list[dict]]], resolve) -> list[dict]:
+def build_lines(entries: list[tuple[str, int, list[dict]]], resolve, exact: bool = False) -> list[dict]:
     """entries: (recipe_name, batches, ingredient rows with name/amount/unit).
-    resolve(name) -> catalog_id.
+    batches may be a Fraction. resolve(name) -> catalog_id.
 
     Returns lines {catalog_id, unit, quantity, recipes}: one per catalog item
     and unit. unit '' means pieces (rounded up), unit None means no number
-    (only kept when the item has no line with a number)."""
+    (only kept when the item has no line with a number). exact=True leaves
+    every quantity as an unrounded Fraction (compute_lines rounds later)."""
     sums: dict[tuple[int, str], dict] = {}
     no_number: dict[int, dict] = {}
     for recipe_name, batches, ingredients in entries:
@@ -403,6 +424,9 @@ def build_lines(entries: list[tuple[str, int, list[dict]]], resolve) -> list[dic
     with_number = {cid for cid, _ in sums}
     for line in sums.values():
         q = line["quantity"]
+        if exact:
+            out.append(line)
+            continue
         if line["unit"] == "":
             q = Fraction(ceil(q))
         line["quantity"] = float(q)
@@ -420,17 +444,103 @@ def build_lines(entries: list[tuple[str, int, list[dict]]], resolve) -> list[dic
     return out
 
 
-def compute_lines(conn: Connection, start: str, end: str) -> list[dict]:
-    """Lines for a period straight from the planner (nothing is stored)."""
-    sync_catalog(conn)
+def neat_quantity(q, unit: Optional[str]) -> Optional[float]:
+    """Round a summed need up once, to a step that fits the unit, so the list
+    never asks for a whole extra recipe:
+
+    * g / ml: whole below 10, steps of 5 below 100, 10 below 1000, 25 from
+      1000 (62 g becomes 65 g, 425 g becomes 430 g, 1062,5 g becomes 1075 g)
+    * el / tl: halves (1,1 el becomes 1,5 el)
+    * pieces ('') and every other unit (teen, blik, zakje): whole, up
+      (2,1 eieren become 3)
+    unit None (no number) stays None; 0 or less becomes 0."""
+    if q is None or unit is None:
+        return None if q is None else float(q)
+    q = float(q)
+    if q <= 1e-9:
+        return 0.0
+    if unit in ("g", "ml"):
+        step = 1 if q < 10 else 5 if q < 100 else 10 if q < 1000 else 25
+    elif unit in ("el", "tl"):
+        step = 0.5
+    else:
+        step = 1
+    return round(ceil(q / step - 1e-9) * step, 6)
+
+
+def recipe_entries(conn: Connection, start: str, end: str) -> list[tuple[str, Fraction, list[dict]]]:
+    """(recipe name, exact factor, ingredient rows) for everything to cook in
+    the period. Main dishes from meals.recipe_needs (exact portions / yield,
+    per-person deviations included, freezer meals and eating elsewhere not,
+    kookplan when it cooks more). Side dishes keep the old rule: once per
+    slot, skipped when the slot's shared dish comes from the freezer or
+    nobody eats the shared dish any more."""
+    from app import meals
+
+    factors: dict[int, Fraction] = {rid: n["factor"] for rid, n in meals.recipe_needs(conn, start, end).items()}
+    for s in conn.execute(
+        """SELECT s.recipe_id, ps.recipe_id AS main_id, ps.freezer_item_id, ps.portions_michael, ps.portions_rachel,
+                  ps.date AS ps_date
+           FROM plan_slot_sides s
+           LEFT JOIN plan_slots ps ON ps.date = s.date AND ps.slot = s.slot
+           WHERE s.date BETWEEN ? AND ?""", (start, end)):
+        if s["ps_date"] is not None:
+            if s["freezer_item_id"] is not None:
+                continue
+            if s["main_id"] is not None and (s["portions_michael"] or 0) + (s["portions_rachel"] or 0) <= 0:
+                continue
+        factors[s["recipe_id"]] = factors.get(s["recipe_id"], Fraction(0)) + 1
     entries = []
-    for rid, n in planned_batches(conn, start, end).items():
+    for rid, factor in factors.items():
+        if factor <= 0:
+            continue
         recipe = conn.execute("SELECT name FROM recipes WHERE id = ?", (rid,)).fetchone()
         if not recipe:
             continue
         ings = [dict(i) for i in conn.execute(
             "SELECT name, amount, unit FROM ingredients WHERE recipe_id = ? ORDER BY sort_order", (rid,))]
-        entries.append((recipe["name"], n, ings))
+        entries.append((recipe["name"], factor, ings))
+    return entries
+
+
+def freezer_cover(conn: Connection, start: str, end: str) -> dict[tuple[int, str], float]:
+    """(catalog_id, recipe unit) -> amount of loose freezer ingredients used for
+    planned recipes in the period: what the plan reserves (meals.freezer_allocations,
+    FIFO week by week from today or the period start if that is earlier) plus
+    what was already booked out for days in the period. Stock is never changed here."""
+    from app import meals
+
+    frm = min(start, meals.today().isoformat())
+    out: dict[tuple[int, str], float] = {}
+    for a in meals.freezer_allocations(conn, frm):
+        if a["kind"] != "ingredient" or not a.get("catalog_id") or not (start <= a["date"] <= end):
+            continue
+        unit = meals.FREEZER_TO_RECIPE_UNIT.get(a["unit"])
+        if unit is None:
+            continue
+        key = (a["catalog_id"], unit)
+        out[key] = out.get(key, 0.0) + a["amount"]
+    for r in conn.execute(
+        """SELECT fi.catalog_id, u.unit, SUM(u.amount) AS amount FROM freezer_usage u
+           JOIN freezer_items fi ON fi.id = u.item_id
+           WHERE u.usage_key LIKE 'i:%' AND fi.catalog_id IS NOT NULL AND u.date BETWEEN ? AND ?
+           GROUP BY fi.catalog_id, u.unit""", (start, end)):
+        unit = meals.FREEZER_TO_RECIPE_UNIT.get(r["unit"])
+        if unit is None:
+            continue
+        key = (r["catalog_id"], unit)
+        out[key] = out.get(key, 0.0) + r["amount"]
+    return out
+
+
+def compute_lines(conn: Connection, start: str, end: str) -> list[dict]:
+    """Lines for a period straight from the planner (nothing is stored).
+
+    {catalog_id, unit, quantity, from_freezer, recipes}: quantity is what to
+    buy (exact need minus freezer stock, then neat_quantity), from_freezer the
+    amount taken from loose freezer stock (None when nothing)."""
+    sync_catalog(conn)
+    entries = recipe_entries(conn, start, end)
     cache: dict[str, int] = {}
 
     def resolve(name):
@@ -439,7 +549,19 @@ def compute_lines(conn: Connection, start: str, end: str) -> list[dict]:
             cache[n] = resolve_catalog_id(conn, name) or create_catalog_item(conn, name)
         return cache[n]
 
-    return build_lines(entries, resolve)
+    lines = build_lines(entries, resolve, exact=True)
+    cover = freezer_cover(conn, start, end) if any(l["unit"] is not None for l in lines) else {}
+    for line in lines:
+        line["from_freezer"] = None
+        if line["unit"] is None:
+            continue
+        need = float(line["quantity"])
+        have = min(cover.get((line["catalog_id"], line["unit"]), 0.0), need)
+        if have > 1e-9:
+            line["from_freezer"] = round(have, 2)
+            need = 0.0 if need - have < 1e-6 else need - have
+        line["quantity"] = neat_quantity(need, line["unit"])
+    return lines
 
 
 # ------------------------------------------------------------------ formatting
