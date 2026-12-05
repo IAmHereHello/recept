@@ -83,3 +83,35 @@ describe('Importeren punten', () => {
     expect(document.getElementById('import-result')).not.toBeNull()
   })
 })
+
+describe('Importeren vriezervoorraad', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('has a freezer stock tab with help, example and a link to the freezer', async () => {
+    api.importJson.mockResolvedValue({
+      ok: true, samenvatting: 'Gelukt: 1 aangemaakt.', aangemaakt: ['Bami (gerecht, 4 porties, ingevroren 2026-11-20, houdbaar tot 2027-02-20) (vriezer 3)'],
+      bestaand: [], bijgewerkt: [], overgeslagen: [], waarschuwingen: [], fouten: [], items: [],
+    })
+    const user = userEvent.setup()
+    renderAt('/importeren/vriezervoorraad')
+    expect(screen.getByRole('link', { name: 'Vriezervoorraad' })).toHaveAttribute('href', '/importeren/vriezervoorraad')
+    expect(screen.getByText(/Zelfde naam, soort en ingevroren = bijwerken/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Voorbeeld invullen' }))
+    const example = JSON.parse(screen.getByLabelText('JSON Vriezervoorraad').value)
+    expect(example.vriezervoorraad[1]).toMatchObject({ soort: 'ingredient', eenheid: 'g' })
+    await user.click(screen.getByRole('button', { name: 'Importeren' }))
+    expect(api.importJson).toHaveBeenCalledWith('vriezervoorraad', example)
+    expect(await screen.findByRole('link', { name: 'Naar de vriezer' })).toHaveAttribute('href', '/vriezer')
+  })
+
+  it('explains the per-person planning format and shows it in the example', async () => {
+    const user = userEvent.setup()
+    renderAt('/importeren/planning')
+    expect(screen.getByText(/het eerste gerecht zonder "wie" is het gedeelde gerecht/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Voorbeeld invullen' }))
+    const example = JSON.parse(screen.getByLabelText('JSON Weekplanning').value)
+    const monday = example.dagen[1]
+    expect(monday.lunch[1]).toEqual({ vriezer: 'Bami goreng', wie: 'rachel', porties: 1 })
+    expect(monday.diner[1]).toMatchObject({ wie: 'rachel', kcal: 900 })
+  })
+})
