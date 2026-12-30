@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { StarRating } from './StarRating'
-import { Utensils, Loader2, Snowflake } from 'lucide-react'
+import { Utensils, Snowflake } from 'lucide-react'
+import { MorphText, Spinner } from './motion'
+import { saveLabel, useBusyPhase } from '../lib/motion'
 
 // Pop-up that asks for a rating after the first time this person ate a cook
 // session (the server only returns questions whose eat moment has passed).
@@ -11,6 +13,7 @@ export function ReviewGate() {
   const [queue, setQueue] = useState(null) // null = not checked yet
   const [stars, setStars] = useState(0)
   const [saving, setSaving] = useState(false)
+  const savePhase = useBusyPhase(saving)
   const [phase, setPhase] = useState('rating') // 'rating' | 'freezer'
   const [freezerPortions, setFreezerPortions] = useState('')
   const [freezerExpiresAt, setFreezerExpiresAt] = useState('')
@@ -112,8 +115,8 @@ export function ReviewGate() {
               disabled={stars === 0 || saving}
               className="w-full bg-green-600 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition flex items-center justify-center gap-2"
             >
-              {saving && <Loader2 size={14} className="animate-spin" />}
-              Opslaan {queue.length > 1 ? `(nog ${queue.length - 1})` : ''}
+              {saving && <Spinner size={14} />}
+              <MorphText text={savePhase === 'idle' ? `Opslaan${queue.length > 1 ? ` (nog ${queue.length - 1})` : ''}` : saveLabel(savePhase)} />
             </button>
             {current.request_id && (
               <button
@@ -163,7 +166,7 @@ export function ReviewGate() {
                 disabled={freezerSaving || !freezerPortions}
                 className="flex-1 bg-sky-600 text-white py-2.5 rounded-xl text-sm font-medium hover:bg-sky-700 disabled:opacity-50 transition flex items-center justify-center gap-2"
               >
-                {freezerSaving && <Loader2 size={14} className="animate-spin" />}
+                {freezerSaving && <Spinner size={14} />}
                 Bewaren
               </button>
             </div>

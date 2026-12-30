@@ -3,6 +3,7 @@ import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { InlineConfirm } from './InlineConfirm'
 import { Bell, Pencil, Trash2, Plus, ChevronDown, ChevronUp } from 'lucide-react'
+import { SwapIcon } from './motion'
 
 const STATUS_LABEL = { gepland: 'Gepland', verstuurd: 'Verstuurd', gedaan: 'Gedaan', overgeslagen: 'Overgeslagen' }
 const STATUS_CLASS = {
@@ -237,7 +238,7 @@ export function FreezerPlanBlock() {
       {plan && plan.geschiedenis.length > 0 && (
         <div className="mt-4">
           <button onClick={() => setShowHistory(v => !v)} className="flex items-center gap-1 text-sm text-gray-600">
-            {showHistory ? <ChevronUp size={14} /> : <ChevronDown size={14} />} Laatste 2 weken ({plan.geschiedenis.length})
+            <SwapIcon icon={showHistory ? ChevronUp : ChevronDown} size={14} /> Laatste 2 weken ({plan.geschiedenis.length})
           </button>
           {showHistory && (
             <div className="space-y-2 mt-2">

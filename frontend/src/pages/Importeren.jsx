@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link, NavLink, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
-import { CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
+import { CheckCircle2, AlertTriangle } from 'lucide-react'
+import { Spinner } from '../components/motion'
 
 // One textarea + one button per kind, so Claude (in Chrome) can paste a whole
 // recipe / week plan as JSON instead of filling the form field by field.
@@ -221,7 +222,7 @@ export function Importeren() {
           disabled={busy || !text.trim()}
           className="flex items-center gap-2 bg-green-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition"
         >
-          {busy && <Loader2 size={14} className="animate-spin" />} Importeren
+          {busy && <Spinner size={14} />} Importeren
         </button>
         <button
           onClick={() => { setText(JSON.stringify(KINDS[kind].example, null, 2)); setResult(null) }}

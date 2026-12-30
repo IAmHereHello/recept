@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { ArrowLeft, Trash2, Plus } from 'lucide-react'
+import { MorphText, Switch } from '../components/motion'
 
 const cell = 'border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500'
 
@@ -17,7 +18,7 @@ const RULES = [
 ]
 
 function Saved({ show }) {
-  return show ? <span className="text-xs text-green-700" role="status">Opgeslagen</span> : null
+  return show ? <span className="sr-only" role="status">Opgeslagen</span> : null
 }
 
 function ActivityRow({ act, onSaved }) {
@@ -60,13 +61,13 @@ function ActivityRow({ act, onSaved }) {
         <input aria-label={`Punten ${act.naam}`} type="number" min={0} value={f.punten} onChange={e => setF({ ...f, punten: e.target.value })} className={`${cell} w-16`} />
       </div>
       <div className="flex flex-wrap gap-3 items-center mt-1.5 text-xs text-gray-600">
-        <label className="flex items-center gap-1"><input type="checkbox" checked={f.sport} onChange={e => setF({ ...f, sport: e.target.checked })} className="accent-green-600" /> sport</label>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={f.omschrijving_verplicht} onChange={e => setF({ ...f, omschrijving_verplicht: e.target.checked })} className="accent-green-600" /> omschrijving verplicht</label>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={f.actief} onChange={e => setF({ ...f, actief: e.target.checked })} className="accent-green-600" /> aan</label>
+        <label className="flex items-center gap-1.5"><Switch checked={f.sport} onChange={e => setF({ ...f, sport: e.target.checked })} /> sport</label>
+        <label className="flex items-center gap-1.5"><Switch checked={f.omschrijving_verplicht} onChange={e => setF({ ...f, omschrijving_verplicht: e.target.checked })} /> omschrijving verplicht</label>
+        <label className="flex items-center gap-1.5"><Switch checked={f.actief} onChange={e => setF({ ...f, actief: e.target.checked })} /> aan</label>
         <span className="text-gray-400">{act.aantal_invoeren} invoer(en)</span>
         <span className="flex-1" />
         <Saved show={saved} />
-        <button onClick={() => save()} className="text-green-700 font-medium">Opslaan</button>
+        <button onClick={() => save()} className="text-green-700 font-medium"><MorphText text={saved ? 'Opgeslagen ✓' : 'Opslaan'} /></button>
         {act.aantal_invoeren === 0 && (
           <button onClick={() => setConfirm(true)} aria-label={`Verwijder ${act.naam}`} className="text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
         )}
@@ -114,7 +115,7 @@ function MilestoneRow({ m, onSaved }) {
         <span>{m.ontgrendeld ? `Ontgrendeld${m.gedaan ? ', gedaan' : ''}` : 'Nog niet bereikt'}</span>
         <span className="flex-1" />
         <Saved show={saved} />
-        <button onClick={save} className="text-green-700 font-medium">Opslaan</button>
+        <button onClick={save} className="text-green-700 font-medium"><MorphText text={saved ? 'Opgeslagen ✓' : 'Opslaan'} /></button>
         <button onClick={() => setConfirm(true)} aria-label={`Verwijder mijlpaal ${m.punten}`} className="text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
       </div>
       {confirm && <div className="mt-1.5"><InlineConfirm text={`Mijlpaal ${m.punten} verwijderen?`} onConfirm={remove} onCancel={() => setConfirm(false)} /></div>}
@@ -194,8 +195,8 @@ export function PuntenInstellingen() {
             <button onClick={addActivity} disabled={!newAct.naam.trim()} aria-label="Activiteit toevoegen" className="bg-green-600 text-white rounded-lg px-2 disabled:opacity-50"><Plus size={16} /></button>
           </div>
           <div className="flex gap-3 mt-1.5 text-xs text-gray-600">
-            <label className="flex items-center gap-1"><input type="checkbox" checked={newAct.sport} onChange={e => setNewAct({ ...newAct, sport: e.target.checked })} className="accent-green-600" /> sport</label>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={newAct.omschrijving_verplicht} onChange={e => setNewAct({ ...newAct, omschrijving_verplicht: e.target.checked })} className="accent-green-600" /> omschrijving verplicht</label>
+            <label className="flex items-center gap-1.5"><Switch checked={newAct.sport} onChange={e => setNewAct({ ...newAct, sport: e.target.checked })} /> sport</label>
+            <label className="flex items-center gap-1.5"><Switch checked={newAct.omschrijving_verplicht} onChange={e => setNewAct({ ...newAct, omschrijving_verplicht: e.target.checked })} /> omschrijving verplicht</label>
           </div>
         </div>
       </section>

@@ -31,7 +31,7 @@ export function Fitness() {
         <Dumbbell size={22} className="text-green-600" /> Fitness
       </h1>
 
-      <div className="space-y-3">
+      <div className="space-y-3 stagger">
         <Link to="/gewicht" className="block bg-white border border-gray-100 rounded-xl p-4 shadow-sm hover:shadow-md transition" data-testid="fitness-weight">
           <div className="flex items-center justify-between mb-2">
             <h2 className="font-semibold text-gray-900 flex items-center gap-2"><Scale size={18} className="text-green-600" /> Gewicht</h2>

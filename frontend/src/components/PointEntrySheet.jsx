@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import { localTodayISO } from '../pages/Gewicht'
 import { X } from 'lucide-react'
+import { MorphText } from './motion'
+import { saveLabel, useBusyPhase } from '../lib/motion'
 
 const NAMES = { michael: 'Michael', rachel: 'Rachel' }
 const inputCls = 'w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500'
@@ -27,6 +29,7 @@ export function PointEntrySheet({ title = 'Punten invoeren', activities, default
     person: defaultPerson || 'michael', activity_id: activities[0]?.id ?? '', date: localTodayISO(),
     description: '', note: '', error: null, busy: false,
   })
+  const savePhase = useBusyPhase(entry.busy, !!entry.error)
   const chosenAct = activities.find(a => a.id === Number(entry.activity_id))
 
   async function submit() {
@@ -89,7 +92,7 @@ export function PointEntrySheet({ title = 'Punten invoeren', activities, default
         {entry.error && <p className="text-sm text-red-600">{entry.error}</p>}
         <button onClick={submit} disabled={!chosenAct || entry.busy}
           className="w-full bg-green-600 text-white py-2.5 rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition">
-          Opslaan
+          <MorphText text={saveLabel(savePhase)} />
         </button>
       </div>
     </Sheet>

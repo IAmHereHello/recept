@@ -5,9 +5,11 @@ import { copyText } from '../lib/clipboard'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { addDays, euro, fmtDate, groupLines, isWeek, listAsText, onList } from '../lib/shopping'
 import {
-  Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, ExternalLink, Home, Loader2, Pencil, Plus,
+  ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, ExternalLink, Home, Pencil, Plus,
   RefreshCw, RotateCcw, ShoppingBasket, Snowflake, Tags, Trash2, X,
 } from 'lucide-react'
+import { RingCheck, Spinner, SwapIcon } from '../components/motion'
+import { flyArc, useEdgeGlow } from '../lib/motion'
 
 // The shopping list for one period, stored on the server so Michael and
 // Rachel see the same list and ticks on their own phones. Ticking sends
@@ -16,12 +18,7 @@ import {
 // No confirm()/alert(): Claude in Chrome gets stuck on those.
 
 function Tick({ on }) {
-  return (
-    <span className={`shrink-0 w-7 h-7 rounded-full border-2 flex items-center justify-center transition
-      ${on ? 'bg-green-600 border-green-600 text-white' : 'border-gray-300 bg-white'}`}>
-      {on && <Check size={18} strokeWidth={3} />}
-    </span>
-  )
+  return <RingCheck on={on} />
 }
 
 // Number with unit like the server's fmt_quantity: 1250 g -> "1,25 kg".
@@ -173,7 +170,7 @@ function HomeLine({ line, onToggle, onNeeded }) {
           <span className="block text-xs text-gray-400">{line.afgevinkt ? 'in huis' : 'tik als het in huis is'}</span>
         </span>
       </button>
-      <button type="button" onClick={() => onNeeded(line)}
+      <button type="button" onClick={(e) => { flyArc(e.currentTarget, document.getElementById('lijst-kop')); onNeeded(line) }}
         className="shrink-0 flex items-center gap-1 border border-amber-300 bg-white text-amber-800 rounded-lg px-3 py-2 text-sm font-medium">
         <Plus size={14} /> Op de lijst
       </button>
@@ -263,6 +260,7 @@ export function Boodschappen() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  useEdgeGlow(loading)
   const [busy, setBusy] = useState('')
   const [homeOpen, setHomeOpen] = useState(false)
   const [ahOpen, setAhOpen] = useState(false)
@@ -434,7 +432,7 @@ export function Boodschappen() {
           {data.ah.aantal_producten > 0 && <span className="text-xs opacity-80">({data.ah.aantal_producten} producten)</span>}
         </button>
         <button onClick={regenerate} disabled={busy === 'opnieuw'} className={btn} id="lijst-opnieuw">
-          {busy === 'opnieuw' ? <Loader2 size={16} className="animate-spin" /> : <RotateCcw size={16} />} Lijst opnieuw maken
+          {busy === 'opnieuw' ? <Spinner size={16} /> : <RotateCcw size={16} />} Lijst opnieuw maken
         </button>
         <button onClick={copyList} className={btn} id="kopieer-tekst">
           <Copy size={16} /> Kopieer als tekst
@@ -463,7 +461,7 @@ export function Boodschappen() {
             <span className="font-semibold text-amber-900 text-sm">
               Meestal in huis, check even ({home.filter(l => !l.afgevinkt).length} van {home.length} nog checken)
             </span>
-            {homeOpen ? <ChevronUp size={18} className="text-amber-700" /> : <ChevronDown size={18} className="text-amber-700" />}
+            <SwapIcon icon={homeOpen ? ChevronUp : ChevronDown} size={18} className="text-amber-700" />
           </button>
           {homeOpen && (
             <>
@@ -480,7 +478,7 @@ export function Boodschappen() {
 
       {/* Main list */}
       <div className="flex items-baseline justify-between mb-2">
-        <h2 className="text-sm font-semibold text-gray-900">Lijst</h2>
+        <h2 id="lijst-kop" className="text-sm font-semibold text-gray-900">Lijst</h2>
         <span className="text-xs text-gray-500" id="voortgang">{done} van {mainLines.length} afgevinkt</span>
       </div>
       {price && (price.totaal > 0 || price.regels_zonder_prijs > 0) && (
@@ -494,7 +492,7 @@ export function Boodschappen() {
           Niets nodig voor deze periode. Staat er wel iets in de <Link to="/plan" className="underline">planner</Link>? Tik dan op "Lijst opnieuw maken".
         </p>
       )}
-      <div className="space-y-3">
+      <div className="space-y-3 stagger">
         {groups.map(g => (
           <section key={g.key} className="rounded-xl border border-gray-100 shadow-sm overflow-hidden">
             <h3 className="bg-gray-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 flex justify-between">

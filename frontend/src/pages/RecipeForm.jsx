@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
-import { Loader2, Link as LinkIcon, X, ChevronRight, ChevronLeft } from 'lucide-react'
+import { Link as LinkIcon, X, ChevronRight, ChevronLeft } from 'lucide-react'
 import { StepEditor, stepsFromApi, stepsToApi } from '../components/StepEditor'
 import { RecipeImagePicker } from '../components/RecipeImagePicker'
 import { normName, renameTag, unknownTags } from '../lib/stepIngredients'
+import { MorphText, Spinner, Switch } from '../components/motion'
 
 const EMPTY = {
   name: '', description: '', cook_time: '', prep_time: '', difficulty: '',
@@ -287,7 +288,7 @@ export function RecipeForm() {
               disabled={importing || !importUrl.trim()}
               className="flex items-center gap-1.5 bg-blue-600 text-white px-3 py-2 rounded-lg text-sm font-medium disabled:opacity-50 hover:bg-blue-700 transition"
             >
-              {importing ? <Loader2 size={14} className="animate-spin" /> : 'Import'}
+              {importing ? <Spinner size={14} /> : 'Import'}
             </button>
           </div>
         </div>
@@ -400,35 +401,30 @@ export function RecipeForm() {
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" checked={form.is_vegetarian} onChange={e => set('is_vegetarian', e.target.checked)}
-              className="w-4 h-4 rounded accent-green-600" />
+            <Switch checked={form.is_vegetarian} onChange={e => set('is_vegetarian', e.target.checked)} />
             <span>Vegetarisch</span>
           </label>
           <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" checked={form.is_vegan} onChange={e => {
+            <Switch checked={form.is_vegan} onChange={e => {
               set('is_vegan', e.target.checked)
               if (e.target.checked) set('is_vegetarian', true)
-            }} className="w-4 h-4 rounded accent-green-600" />
+            }} />
             <span>Vegan</span>
           </label>
           <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" checked={form.is_side_dish} onChange={e => set('is_side_dish', e.target.checked)}
-              className="w-4 h-4 rounded accent-green-600" />
+            <Switch checked={form.is_side_dish} onChange={e => set('is_side_dish', e.target.checked)} />
             <span>Bijgerecht</span>
           </label>
           <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" checked={form.is_baking} onChange={e => set('is_baking', e.target.checked)}
-              className="w-4 h-4 rounded accent-green-600" />
+            <Switch checked={form.is_baking} onChange={e => set('is_baking', e.target.checked)} />
             <span>Bakken</span>
           </label>
           <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" checked={form.is_advent} onChange={e => set('is_advent', e.target.checked)}
-              className="w-4 h-4 rounded accent-green-600" />
+            <Switch checked={form.is_advent} onChange={e => set('is_advent', e.target.checked)} />
             <span>Advent</span>
           </label>
           <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" checked={form.is_freezable} onChange={e => set('is_freezable', e.target.checked)}
-              className="w-4 h-4 rounded accent-green-600" />
+            <Switch checked={form.is_freezable} onChange={e => set('is_freezable', e.target.checked)} />
             <span>Invriesbaar</span>
           </label>
         </div>
@@ -541,8 +537,7 @@ export function RecipeForm() {
 
       {isEdit && (
         <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer mb-8">
-          <input type="checkbox" checked={rescoreHealth} onChange={e => setRescoreHealth(e.target.checked)}
-            className="w-4 h-4 rounded accent-green-600" />
+          <Switch checked={rescoreHealth} onChange={e => setRescoreHealth(e.target.checked)} />
           <span>Gezondheidsscore opnieuw bepalen na opslaan</span>
         </label>
       )}
@@ -555,8 +550,8 @@ export function RecipeForm() {
           </button>
           <button type="submit" disabled={saving}
             className="flex-1 py-2.5 bg-green-600 text-white rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-60 transition flex items-center justify-center gap-2">
-            {saving && <Loader2 size={14} className="animate-spin" />}
-            {scoringHealth ? 'Gezondheid beoordelen…' : isEdit ? 'Opslaan' : 'Recept aanmaken'}
+            {saving && <Spinner size={14} />}
+            <MorphText text={scoringHealth ? 'Gezondheid beoordelen…' : `${isEdit ? 'Opslaan' : 'Recept aanmaken'}${saving ? '…' : ''}`} />
           </button>
         </div>
       </div>

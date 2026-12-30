@@ -6,6 +6,7 @@ import { localTodayISO } from './Gewicht'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { PointEntrySheet } from '../components/PointEntrySheet'
 import { Trophy, Flame, PartyPopper, Settings2, Trash2, Plus, Check, Gift, Bot } from 'lucide-react'
+import { Odometer, RingCheck } from '../components/motion'
 
 // Same person colors as the Gewicht page; team bonuses in amber.
 const COLORS = { michael: '#16a34a', rachel: '#9333ea', team: '#d97706' }
@@ -120,10 +121,10 @@ export function Punten() {
       {/* Team pot */}
       <div className="bg-white border border-gray-100 rounded-xl p-4 shadow-sm mb-4">
         <div className="text-xs text-gray-500">Teamtotaal</div>
-        <div className="text-4xl font-bold text-gray-900" data-testid="team-total">{data.teamtotaal}</div>
+        <div className="text-4xl font-bold text-gray-900" data-testid="team-total"><Odometer value={data.teamtotaal} /></div>
         <div className="flex gap-3 text-xs text-gray-600 mt-1 flex-wrap">
           {['michael', 'rachel', 'team'].map(k => (
-            <span key={k} className="flex items-center gap-1"><Dot who={k} /> {k === 'team' ? 'Teambonus' : NAMES[k]} {p[k].totaal}</span>
+            <span key={k} className="flex items-center gap-1"><Dot who={k} /> {k === 'team' ? 'Teambonus' : NAMES[k]} <Odometer value={p[k].totaal} /></span>
           ))}
         </div>
         <div className="mt-4">
@@ -158,7 +159,7 @@ export function Punten() {
           <div className="text-xs text-gray-500 mb-1">Streak</div>
           <div className="text-2xl font-bold text-gray-900 flex items-center gap-1" data-testid="streak">
             <Flame size={20} className={streak.huidig_weken > 0 ? 'text-orange-500' : 'text-gray-300'} />
-            {streak.huidig_weken} {streak.huidig_weken === 1 ? 'week' : 'weken'}
+            <Odometer value={streak.huidig_weken} /> {streak.huidig_weken === 1 ? 'week' : 'weken'}
           </div>
           <div className="text-[11px] text-gray-500">
             Nog {streak.weken_tot_volgende_bonus} {streak.weken_tot_volgende_bonus === 1 ? 'week' : 'weken'} tot +{streak.bonus_punten}
@@ -186,8 +187,11 @@ export function Punten() {
           <ul className="space-y-1.5">
             {data.ontgrendelde_beloningen.map(m => (
               <li key={m.id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={m.gedaan} aria-label={`Beloning ${m.punten} gedaan`}
-                  onChange={e => toggleDone(m, e.target.checked)} className="accent-green-600" />
+                <span className="relative inline-flex shrink-0">
+                  <input type="checkbox" checked={m.gedaan} aria-label={`Beloning ${m.punten} gedaan`}
+                    onChange={e => toggleDone(m, e.target.checked)} className="absolute inset-0 w-full h-full m-0 opacity-0 cursor-pointer" />
+                  <RingCheck on={m.gedaan} size={22} />
+                </span>
                 <span className={`flex-1 ${m.gedaan ? 'line-through text-gray-400' : 'text-gray-800'}`}>
                   {m.punten}: {m.beloning || <em className="text-gray-400">beloning nog invullen</em>}
                 </span>

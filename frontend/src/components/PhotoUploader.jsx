@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { api } from '../lib/api'
-import { Camera, Loader2 } from 'lucide-react'
+import { Camera } from 'lucide-react'
+import { Spinner } from './motion'
 
 export function PhotoUploader({ sessionId, uploadedBy, onUploaded, className = '' }) {
   const [uploading, setUploading] = useState(false)
@@ -32,7 +33,7 @@ export function PhotoUploader({ sessionId, uploadedBy, onUploaded, className = '
       <button type="button" onClick={() => fileRef.current?.click()}
         disabled={uploading}
         className="flex items-center gap-1.5 border border-gray-300 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-white transition disabled:opacity-50">
-        {uploading ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
+        {uploading ? <Spinner size={14} /> : <Camera size={14} />}
         Foto
       </button>
     </div>

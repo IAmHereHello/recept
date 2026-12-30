@@ -9,6 +9,8 @@ import { PersonSheet, SlotDishes, hasDeviation, fmtNum } from '../components/Slo
 import {
   ChevronLeft, ChevronRight, CookingPot, Sparkles, Lock, Unlock, ShoppingCart, X, ChefHat, Snowflake, RefreshCw, CalendarPlus, Heart, Upload, BookOpen, Users
 } from 'lucide-react'
+import { useEdgeGlow } from '../lib/motion'
+import { Switch, SwapIcon } from '../components/motion'
 
 // A planning week runs Sunday through Saturday.
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
@@ -59,6 +61,7 @@ export function Planner() {
   const [suggestions, setSuggestions] = useState(null)
   const [rejected, setRejected] = useState([]) // recipe ids rejected this suggestion round
   const [suggestBusy, setSuggestBusy] = useState(false)
+  useEdgeGlow(suggestBusy)
   const [recipes, setRecipes] = useState([])
   const [picker, setPicker] = useState(null) // { day, slot, mode: 'main' | 'side' | 'log' }
   const [vegOnly, setVegOnly] = useState(false)
@@ -306,7 +309,7 @@ export function Planner() {
 
       <div className="flex gap-2 mb-4 flex-wrap">
         <label className="flex items-center gap-2 text-sm cursor-pointer">
-          <input type="checkbox" checked={vegOnly} onChange={e => setVegOnly(e.target.checked)} className="accent-green-600" />
+          <Switch checked={vegOnly} onChange={e => setVegOnly(e.target.checked)} />
           Alleen vegetarisch
         </label>
       </div>
@@ -359,7 +362,7 @@ export function Planner() {
       {loading ? (
         <div className="text-center py-8 text-gray-400">Laden...</div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2 stagger">
           {DAYS.map(day => {
             const iso = dayISO(weekDate, day)
             const isPast = iso < toISO(new Date())
@@ -546,7 +549,7 @@ function SlotRow({
                   <Users size={12} />
                 </button>
                 <button onClick={onLock} className="p-1 text-gray-400 hover:text-gray-600" title={entry?.locked ? 'Losmaken' : 'Vastzetten'}>
-                  {entry?.locked ? <Lock size={12} /> : <Unlock size={12} />}
+                  <SwapIcon icon={entry?.locked ? Lock : Unlock} size={12} />
                 </button>
                 <button onClick={onClear} className="p-1 text-gray-400 hover:text-red-500" title="Leegmaken">
                   <X size={12} />

@@ -9,6 +9,8 @@ import { CookMoment } from '../components/CookPlan'
 import { SlotDishes, hasDeviation } from '../components/SlotPersons'
 import { QuickRatingCard } from '../components/QuickRating'
 import { Trophy, Plus, Scale, ChefHat, Play, Calendar, Dumbbell, ShoppingCart, ChevronRight, Snowflake, CookingPot, Moon } from 'lucide-react'
+import { MorphText, Odometer } from '../components/motion'
+import { saveLabel, useBusyPhase } from '../lib/motion'
 
 const NAMES = { michael: 'Michael', rachel: 'Rachel' }
 const COLORS = { michael: '#16a34a', rachel: '#9333ea' }
@@ -57,7 +59,7 @@ export function Home() {
       {!data && !error && <div className="text-center py-8 text-gray-400">Laden...</div>}
 
       {data && (
-        <div className="space-y-4">
+        <div className="space-y-4 stagger">
           <PointsCard points={data.punten} onAddSport={() => setSportOpen(true)} />
           {data.weeg_herinnering && <WeighReminder reminder={data.weeg_herinnering} onSaved={load} />}
           {data.vriezer && <FreezerCard block={data.vriezer} user={user} onChanged={load} />}
@@ -76,7 +78,7 @@ export function Home() {
             <ShoppingCart size={20} className="text-green-600" />
             <span className="flex-1 font-semibold text-gray-900">Boodschappen</span>
             <span className={`text-sm font-medium px-2 py-0.5 rounded-full ${data.boodschappen.open ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-500'}`}>
-              {data.boodschappen.open} open
+              <Odometer value={data.boodschappen.open} /> open
             </span>
             <ChevronRight size={18} className="text-gray-300" />
           </Link>
@@ -104,7 +106,7 @@ function PointsCard({ points, onAddSport }) {
       <div className="flex items-start justify-between gap-2">
         <Link to="/punten" className="min-w-0">
           <div className="text-xs text-gray-500 flex items-center gap-1"><Trophy size={12} /> Teamtotaal</div>
-          <div className="text-3xl font-bold text-gray-900" data-testid="home-team-total">{points.teamtotaal}</div>
+          <div className="text-3xl font-bold text-gray-900" data-testid="home-team-total"><Odometer value={points.teamtotaal} /></div>
         </Link>
         <button onClick={onAddSport}
           className="flex items-center gap-1 bg-green-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition shrink-0">
@@ -154,6 +156,7 @@ function WeighRow({ person, onSaved }) {
   const [kg, setKg] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  const savePhase = useBusyPhase(busy, !!error)
 
   async function save() {
     const value = parseKg(kg)
@@ -185,7 +188,7 @@ function WeighRow({ person, onSaved }) {
         </div>
         <button onClick={save} disabled={busy || !kg.trim()}
           className="bg-green-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition">
-          Opslaan
+          <MorphText text={saveLabel(savePhase)} />
         </button>
       </div>
       {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
@@ -270,7 +273,7 @@ function TodayCard({ menu, user }) {
           </ul>
           {menu.totaal && (
             <div className="border-t border-gray-100 pt-2 mt-1 text-xs text-gray-600" data-testid="today-total">
-              Totaal: Michael {menu.totaal.kcal_michael} kcal · Rachel {menu.totaal.kcal_rachel} kcal
+              Totaal: Michael <Odometer value={menu.totaal.kcal_michael} /> kcal · Rachel <Odometer value={menu.totaal.kcal_rachel} /> kcal
               {menu.totaal.onvolledig && <span className="text-amber-700"> (onvolledig)</span>}
               {menu.totalen?.tekst && ['michael', 'rachel'].some(p => menu.totalen[p]?.kcal_geschat || menu.totalen[p]?.onbekend?.length) && (
                 <div className="text-gray-500 mt-0.5" data-testid="today-total-detail">{menu.totalen.tekst}</div>

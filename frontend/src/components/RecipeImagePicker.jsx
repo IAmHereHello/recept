@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { api } from '../lib/api'
-import { Upload, Camera, Link as LinkIcon, X, Loader2 } from 'lucide-react'
+import { Upload, Camera, Link as LinkIcon, X } from 'lucide-react'
+import { Spinner } from './motion'
 
 // Add / replace a recipe's cover image. `value` is the "/uploads/..." path
 // (or null); `onChange` receives the new path or null. Uploads and URL fetches
@@ -62,7 +63,7 @@ export function RecipeImagePicker({ value, onChange }) {
           disabled={busy}
           className="flex items-center gap-1.5 border border-gray-300 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition disabled:opacity-50"
         >
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Upload
+          {busy ? <Spinner size={14} /> : <Upload size={14} />} Upload
         </button>
         <button
           type="button"
@@ -97,7 +98,7 @@ export function RecipeImagePicker({ value, onChange }) {
             disabled={busy || !url.trim()}
             className="bg-green-600 text-white px-3 py-2 rounded-lg text-sm font-medium disabled:opacity-50 hover:bg-green-700 transition"
           >
-            {busy ? <Loader2 size={14} className="animate-spin" /> : 'Ophalen'}
+            {busy ? <Spinner size={14} /> : 'Ophalen'}
           </button>
         </div>
       )}

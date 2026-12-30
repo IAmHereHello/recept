@@ -15,7 +15,7 @@ export function Meer() {
   return (
     <div className="w-full p-4 pb-28 max-w-lg mx-auto">
       <h1 className="text-2xl font-bold text-gray-900 mt-4 mb-4">Meer</h1>
-      <ul className="bg-white border border-gray-100 rounded-xl shadow-sm divide-y divide-gray-100">
+      <ul className="bg-white border border-gray-100 rounded-xl shadow-sm divide-y divide-gray-100 stagger">
         {MEER_ITEMS.map(({ to, icon: Icon, label, sub }) => (
           <li key={to}>
             <Link to={to} className="flex items-center gap-3 px-4 py-3.5 hover:bg-gray-50 transition">

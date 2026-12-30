@@ -10,8 +10,9 @@ import { RecipePrintSheet } from '../components/RecipePrintSheet'
 import { StepText } from '../components/StepText'
 import { recipeTimeEstimate } from '../lib/recipeTime'
 import {
-  Clock, ChefHat, Pencil, Trash2, Play, X, Users, Search, ChevronDown, Leaf, Loader2, CalendarPlus, Printer
+  Clock, ChefHat, Pencil, Trash2, Play, X, Users, Search, ChevronDown, Leaf, CalendarPlus, Printer
 } from 'lucide-react'
+import { Spinner } from '../components/motion'
 
 const todayISO = () => new Date().toLocaleDateString('sv-SE') // YYYY-MM-DD, local
 
@@ -208,7 +209,7 @@ export function RecipeDetail() {
           <div className="flex gap-2 shrink-0">
             <button onClick={printRecipe} disabled={printing} aria-label="Afdrukken" className="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-50 transition">
               {printing
-                ? <Loader2 size={16} className="text-gray-600 animate-spin" />
+                ? <Spinner size={16} className="text-gray-600" />
                 : <Printer size={16} className="text-gray-600" />}
             </button>
             <Link to={`/recipes/${id}/edit`} className="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 transition">
@@ -326,7 +327,7 @@ export function RecipeDetail() {
                   disabled={healthReviewing}
                   className="flex items-center gap-1.5 border border-green-600 text-green-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-green-50 disabled:opacity-50 transition"
                 >
-                  {healthReviewing ? <Loader2 size={14} className="animate-spin" /> : <Leaf size={14} />}
+                  {healthReviewing ? <Spinner size={14} /> : <Leaf size={14} />}
                   {recipe.health_score != null ? 'Opnieuw beoordelen' : 'Gezondheid beoordelen'}
                 </button>
                 {recipe.health_scored_at && (
@@ -563,7 +564,7 @@ export function RecipeDetail() {
               disabled={logging || !logDate}
               className="w-full bg-green-600 text-white py-2.5 rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition flex items-center justify-center gap-2"
             >
-              {logging && <Loader2 size={14} className="animate-spin" />}
+              {logging && <Spinner size={14} />}
               Toevoegen
             </button>
             <p className="text-xs text-gray-400 mt-2">
