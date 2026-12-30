@@ -4,7 +4,8 @@ import { getUser, setUser } from '../lib/user'
 import { checkForUpdate } from '../lib/serviceWorker'
 import { api } from '../lib/api'
 import { PushSettings } from '../components/PushSettings'
-import { RefreshCw, Loader2, Leaf } from 'lucide-react'
+import { RefreshCw, Leaf } from 'lucide-react'
+import { Spinner } from '../components/motion'
 
 const users = [
   { id: 'michael', label: 'Michael', emoji: '👨‍🍳' },
@@ -136,7 +137,7 @@ export function Settings() {
           className="flex items-center gap-1.5 border border-gray-300 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-white transition disabled:opacity-50"
         >
           {updateStatus === 'checking'
-            ? <Loader2 size={14} className="animate-spin" />
+            ? <Spinner size={14} />
             : <RefreshCw size={14} />}
           Controleer op updates
         </button>
@@ -164,7 +165,7 @@ export function Settings() {
           disabled={bulkRunning || unscored === 0}
           className="flex items-center gap-1.5 border border-green-600 text-green-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-green-50 transition disabled:opacity-50"
         >
-          {bulkRunning ? <Loader2 size={14} className="animate-spin" /> : <Leaf size={14} />}
+          {bulkRunning ? <Spinner size={14} /> : <Leaf size={14} />}
           Beoordeel ontbrekende scores
         </button>
         {bulkRunning && (

@@ -3,6 +3,7 @@ import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { Scale, X, Pencil, Trash2, Plus, UserCog, TriangleAlert, Check } from 'lucide-react'
+import { Odometer } from '../components/motion'
 
 // Fixed colors per person, used in the chart and the person cards.
 const COLORS = { michael: '#16a34a', rachel: '#9333ea' }
@@ -133,7 +134,7 @@ function Stat({ label, value, sub }) {
   return (
     <div className="bg-gray-50 rounded-lg px-2 py-1.5">
       <div className="text-[11px] text-gray-500">{label}</div>
-      <div className="text-sm font-semibold text-gray-900">{value}</div>
+      <div className="text-sm font-semibold text-gray-900">{typeof value === 'string' || typeof value === 'number' ? <Odometer value={value} /> : value}</div>
       {sub && <div className="text-[10px] text-gray-400">{sub}</div>}
     </div>
   )

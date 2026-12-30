@@ -214,3 +214,121 @@ body {
     color: #777;
   }
 }
+
+/* ---- Motion (see components/motion.jsx and lib/motion.js) ----
+   Quick and subtle: 0.2 to 0.4 s. Everything is switched off further down
+   for phones set to "reduce motion". */
+
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Stagger: children fade up one after another, capped at 8 so long lists stay quick. */
+@keyframes m-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.stagger > * { animation: m-fade-up 0.32s var(--ease-out) both; }
+.stagger > *:nth-child(2) { animation-delay: 40ms; }
+.stagger > *:nth-child(3) { animation-delay: 80ms; }
+.stagger > *:nth-child(4) { animation-delay: 120ms; }
+.stagger > *:nth-child(5) { animation-delay: 160ms; }
+.stagger > *:nth-child(6) { animation-delay: 200ms; }
+.stagger > *:nth-child(7) { animation-delay: 240ms; }
+.stagger > *:nth-child(n+8) { animation-delay: 280ms; }
+
+/* Ring to checkbox: the ring fills, then the checkmark draws itself. */
+.ring-check { flex-shrink: 0; display: block; overflow: visible; }
+.ring-check .rc-ring { fill: #fff; stroke: #d1d5db; transition: stroke 0.2s, fill 0.2s; }
+.ring-check .rc-fill { fill: currentColor; transform-box: fill-box; transform-origin: center; transform: scale(0); transition: transform 0.28s var(--ease-spring); }
+.ring-check .rc-tick { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 20; stroke-dashoffset: 20; transition: stroke-dashoffset 0.22s var(--ease-out); }
+.ring-check[data-on="true"] .rc-ring { stroke: currentColor; }
+.ring-check[data-on="true"] .rc-fill { transform: scale(1); }
+.ring-check[data-on="true"] .rc-tick { stroke-dashoffset: 0; transition-delay: 0.12s; }
+
+/* Odometer: each digit is a column 0-9 that rolls to its value. The digits
+   are drawn by CSS, the real number sits in a screen-reader-only span. */
+.odo { display: inline-flex; position: relative; font-variant-numeric: tabular-nums; }
+.odo-d { display: inline-block; height: 1.2em; line-height: 1.2em; overflow: hidden; vertical-align: bottom; }
+.odo-d::before {
+  content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";
+  white-space: pre; display: block; text-align: center;
+  transform: translateY(calc(var(--d) * -1.2em));
+}
+.odo-c::before { content: attr(data-c); }
+.odo[data-ready="true"] .odo-d::before { transition: transform 0.4s var(--ease-out); }
+.odo-c { display: inline-block; white-space: pre; height: 1.2em; line-height: 1.2em; vertical-align: bottom; }
+
+/* Text morph: the new label blurs in over the old one. */
+.morph { display: inline-grid; transition: width 0.25s var(--ease-out); }
+.morph > span { grid-area: 1 / 1; white-space: nowrap; }
+@keyframes m-morph-in { from { opacity: 0; filter: blur(4px); transform: translateY(3px); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes m-morph-out { from { opacity: 1; filter: none; } to { opacity: 0; filter: blur(4px); transform: translateY(-3px); } }
+.morph-in { animation: m-morph-in 0.25s var(--ease-out) both; }
+.morph-out { animation: m-morph-out 0.2s var(--ease-out) both; }
+
+/* Icon swap: the icons blur into each other. */
+.swap-icon { display: inline-grid; place-items: center; vertical-align: middle; }
+.swap-icon > * { grid-area: 1 / 1; }
+@keyframes m-icon-in { from { opacity: 0; filter: blur(3px); transform: scale(0.6) rotate(-45deg); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes m-icon-out { from { opacity: 1; filter: none; } to { opacity: 0; filter: blur(3px); transform: scale(0.6) rotate(45deg); } }
+.swap-in { animation: m-icon-in 0.25s var(--ease-out) both; }
+.swap-out { animation: m-icon-out 0.2s var(--ease-out) both; }
+
+/* Squash and stretch switch: a styled checkbox. The knob stretches while you
+   press it and squishes when it lands. */
+.switch {
+  appearance: none; -webkit-appearance: none; flex-shrink: 0; margin: 0; cursor: pointer;
+  position: relative; width: 2.6rem; height: 1.5rem; border-radius: 9999px;
+  background: #d1d5db; transition: background-color 0.25s;
+}
+.switch::before {
+  content: ""; position: absolute; top: 0.1875rem; left: 0.1875rem;
+  width: 1.125rem; height: 1.125rem; border-radius: 9999px; background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.3s var(--ease-spring), width 0.15s var(--ease-out);
+}
+.switch:checked { background: var(--switch-on, #16a34a); }
+.switch:checked::before { transform: translateX(1.1rem); }
+.switch:active::before { width: 1.45rem; }
+.switch:checked:active::before { transform: translateX(0.775rem); }
+.switch:focus-visible { outline: 2px solid var(--switch-on, #16a34a); outline-offset: 2px; }
+.switch:disabled { opacity: 0.5; cursor: default; }
+@keyframes m-squash { 0% { scale: 1 1; } 40% { scale: 1.25 0.8; } 70% { scale: 0.92 1.08; } 100% { scale: 1 1; } }
+.switch.squash::before { animation: m-squash 0.35s var(--ease-out); }
+
+/* Icon to search bar: a magnifier that opens into the full bar. */
+.xsearch { position: relative; width: 2.75rem; max-width: 100%; transition: width 0.3s var(--ease-out); }
+.xsearch[data-open="true"] { width: 100%; }
+.xsearch input { opacity: 0; transition: opacity 0.2s; }
+.xsearch[data-open="true"] input { opacity: 1; }
+.xsearch[data-open="false"] input { pointer-events: none; }
+
+/* Edge glow: a soft pulsing glow around the screen while the app is busy. */
+@keyframes m-glow {
+  0%, 100% { box-shadow: inset 0 0 14px 2px rgb(22 163 74 / 0.45), inset 0 0 40px 6px rgb(74 222 128 / 0.18); }
+  50% { box-shadow: inset 0 0 22px 4px rgb(22 163 74 / 0.6), inset 0 0 60px 10px rgb(74 222 128 / 0.25); }
+}
+@keyframes m-glow-in { from { opacity: 0; } to { opacity: 1; } }
+.edge-glow {
+  position: fixed; inset: 0; pointer-events: none; z-index: 70;
+  animation: m-glow-in 0.3s var(--ease-out) 0.15s both, m-glow 1.6s ease-in-out infinite;
+}
+
+/* Pop in for the cooking banner after the genie effect. */
+@keyframes m-pop { from { opacity: 0; transform: scale(0.9) translateY(8px); } to { opacity: 1; transform: none; } }
+.pop-in { animation: m-pop 0.3s var(--ease-spring) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .stagger > *, .morph-in, .morph-out, .swap-in, .swap-out, .switch.squash::before, .pop-in { animation: none !important; }
+  .morph-out, .swap-out { display: none; }
+  .ring-check *, .switch, .switch::before, .xsearch, .xsearch input, .morph,
+  .odo[data-ready="true"] .odo-d::before { transition: none !important; }
+  .edge-glow { animation: m-glow-in 0.01s 0.15s both; box-shadow: inset 0 0 16px 3px rgb(22 163 74 / 0.5); }
+}
+
+@media print {
+  .edge-glow { display: none !important; }
+}

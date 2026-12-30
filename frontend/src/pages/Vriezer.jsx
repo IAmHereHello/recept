@@ -5,6 +5,7 @@ import { getUser } from '../lib/user'
 import { Snowflake, X, Trash2, Pencil, Plus, History } from 'lucide-react'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { FreezerPlanBlock } from '../components/FreezerPlanBlock'
+import { Switch } from '../components/motion'
 
 const AMBER_THRESHOLD_DAYS = 14 // matches backend FREEZER_BOOST_WINDOW_DAYS
 const PERSON_NAMES = { michael: 'Michael', rachel: 'Rachel' }
@@ -327,7 +328,7 @@ export function Vriezer() {
                 </label>
               </div>
               <label className="flex items-center gap-2 text-sm text-gray-700">
-                <input type="checkbox" checked={form.geschat} onChange={e => setForm(f => ({ ...f, geschat: e.target.checked }))} className="accent-sky-600" />
+                <Switch checked={form.geschat} onChange={e => setForm(f => ({ ...f, geschat: e.target.checked }))} color="#0284c7" />
                 Kcal en eiwit zijn geschat
               </label>
               <div className="grid grid-cols-2 gap-3">
@@ -346,7 +347,7 @@ export function Vriezer() {
               </div>
               {form.soort === 'ingredient' && (
                 <label className="flex items-center gap-2 text-sm text-gray-700">
-                  <input type="checkbox" checked={form.automatisch} onChange={e => setForm(f => ({ ...f, automatisch: e.target.checked }))} className="accent-sky-600" />
+                  <Switch checked={form.automatisch} onChange={e => setForm(f => ({ ...f, automatisch: e.target.checked }))} color="#0284c7" />
                   Automatisch gebruiken in recepten (minder op de boodschappenlijst)
                 </label>
               )}

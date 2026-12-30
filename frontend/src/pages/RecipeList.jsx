@@ -4,7 +4,8 @@ import { api } from '../lib/api'
 import { StarRating } from '../components/StarRating'
 import { Badge } from '../components/Badge'
 import { HealthBadge } from '../components/HealthBadge'
-import { Plus, Search, ChefHat, Filter, Archive, ArchiveRestore } from 'lucide-react'
+import { Plus, ChefHat, Archive, ArchiveRestore } from 'lucide-react'
+import { ExpandingSearch } from '../components/motion'
 
 const DIFFICULTIES = ['', 'easy', 'medium', 'hard']
 const DIFF_LABELS = { easy: 'Makkelijk', medium: 'Gemiddeld', hard: 'Moeilijk' }
@@ -57,15 +58,8 @@ export function RecipeList() {
         </Link>
       </div>
 
-      <div className="relative mb-3">
-        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="Zoek recept..."
-          className="w-full pl-9 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
-        />
-      </div>
+      <ExpandingSearch value={search} onChange={e => setSearch(e.target.value)} placeholder="Zoek recept..."
+        openLabel="Recept zoeken" className="mb-3" inputClassName="text-sm" />
 
       <div className="flex gap-2 mb-4 flex-wrap">
         <button
@@ -128,7 +122,7 @@ export function RecipeList() {
           <p>Geen recepten gevonden.</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3 stagger">
           {filtered.map(r => (
             <Link
               key={r.id}

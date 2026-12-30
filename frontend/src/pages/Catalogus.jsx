@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { InlineConfirm } from '../components/InlineConfirm'
-import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, Link2, Search, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, Link2, X } from 'lucide-react'
+import { ExpandingSearch, SwapIcon } from '../components/motion'
 
 // Ingredient catalog: one item per unique ingredient name, with its
 // department, "usually at home" and the AH product used by the "Naar AH" button.
@@ -210,11 +211,8 @@ export function Catalogus() {
       </p>
       {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-2 mb-3">{error}</div>}
 
-      <div className="relative mb-2">
-        <Search size={16} className="absolute left-3 top-3 text-gray-400" />
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Zoeken" aria-label="Zoeken in catalogus"
-          className="w-full border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-green-500" />
-      </div>
+      <ExpandingSearch value={q} onChange={e => setQ(e.target.value)} placeholder="Zoeken" ariaLabel="Zoeken in catalogus"
+        openLabel="Catalogus doorzoeken" className="mb-2" inputClassName="text-base" />
       <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
         {FILTERS.map(([k, label]) => (
           <button key={k} onClick={() => setParams(k === 'alle' ? {} : { filter: k })}
@@ -244,7 +242,7 @@ export function Catalogus() {
                   <span className={`shrink-0 text-[10px] rounded px-1.5 py-0.5 ${item.ah_id ? 'bg-sky-100 text-sky-800' : 'bg-gray-100 text-gray-400'}`}>
                     {item.ah_id ? 'AH' : 'geen AH'}
                   </span>
-                  {open === item.id ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
+                  <SwapIcon icon={open === item.id ? ChevronUp : ChevronDown} size={16} className="text-gray-400" />
                 </button>
                 {open === item.id && (
                   <ItemEditor item={item} afdelingen={data.afdelingen} eenheden={data.ah_eenheden} allNames={allNames}

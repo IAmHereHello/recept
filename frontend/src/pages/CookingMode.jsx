@@ -6,6 +6,7 @@ import { PhotoUploader } from '../components/PhotoUploader'
 import { PlanConflictDialog } from '../components/PlanConflictDialog'
 import { StepText } from '../components/StepText'
 import { plainStepText } from '../lib/stepIngredients'
+import { genie, reducedMotion } from '../lib/motion'
 import { ChevronLeft, ChevronRight, Timer, X, Check } from 'lucide-react'
 
 const TIMER_REGEX = /(\d+)\s*(minuten|minuut|min)\b/i
@@ -68,6 +69,28 @@ export function CookingMode() {
   const wakeLockRef = useRef(null)
   const audioCtxRef = useRef(null)
   const finishingRef = useRef(false)
+
+  // Genie effect: leaving cooking mode through the bottom menu shrinks this
+  // screen into the "still cooking" bar that appears above the menu.
+  const pageRef = useRef(null)
+  useEffect(() => {
+    if (phase !== 'steps' || !sessionId) return
+    let leaving = false
+    function onClick(e) {
+      const link = e.target.closest?.('nav a[href]')
+      const el = pageRef.current
+      if (!link || !el || leaving || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return
+      if (typeof el.animate !== 'function' || reducedMotion()) return
+      e.preventDefault()
+      e.stopPropagation()
+      leaving = true
+      const href = link.getAttribute('href')
+      const navTop = link.closest('nav').getBoundingClientRect().top
+      genie(el, { toX: window.innerWidth / 2, toY: navTop - 20 }).then(() => navigate(href))
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [phase, sessionId, navigate])
   const me = getUser()
 
   const mainSteps = (recipe?.steps || []).filter(s => s.track !== 'meanwhile')
@@ -452,7 +475,7 @@ export function CookingMode() {
   const meanwhileStep = meanwhileSteps[meanwhileIndex]
 
   return (
-    <div className="w-full p-4 max-w-lg mx-auto pb-24 min-h-screen flex flex-col">
+    <div ref={pageRef} className="w-full p-4 max-w-lg mx-auto pb-24 min-h-screen flex flex-col bg-gray-50">
       {confirmationDialog}
 
       {groupSessions.length > 1 && (

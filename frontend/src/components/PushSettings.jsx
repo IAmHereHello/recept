@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { pushSupported, pushStatus, enablePush, disablePush, sendTestPush, currentSubscription } from '../lib/push'
-import { Bell, BellOff, Send, Loader2 } from 'lucide-react'
+import { Bell, BellOff, Send } from 'lucide-react'
+import { MorphText, Spinner } from './motion'
 
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition disabled:opacity-50'
 
@@ -94,7 +95,7 @@ export function PushSettings() {
               disabled={busy != null}
               className={`${btn} bg-green-600 text-white hover:bg-green-700`}
             >
-              {busy === 'aan' ? <Loader2 size={14} className="animate-spin" /> : <Bell size={14} />}
+              {busy === 'aan' ? <Spinner size={14} /> : <Bell size={14} />}
               Meldingen aanzetten
             </button>
             <button
@@ -106,7 +107,7 @@ export function PushSettings() {
               disabled={busy != null || !status?.aangemeld}
               className={`${btn} border border-gray-300 text-gray-700 hover:bg-white`}
             >
-              {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+              {busy === 'test' ? <Spinner size={14} /> : <Send size={14} />}
               Testmelding sturen
             </button>
             <button
@@ -186,7 +187,7 @@ export function PushSettings() {
               </label>
               <p className="text-xs text-gray-400">Tijden gelden voor beide telefoons. Aan/uit geldt alleen voor dit apparaat.</p>
               <button onClick={saveTimes} className={`${btn} mt-2 border border-gray-300 text-gray-700 hover:bg-white`}>
-                {timesSaved ? 'Opgeslagen' : 'Tijden opslaan'}
+                <MorphText text={timesSaved ? 'Opgeslagen ✓' : 'Tijden opslaan'} />
               </button>
             </>
           )}

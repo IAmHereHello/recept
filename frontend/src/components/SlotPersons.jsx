@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { X, Snowflake, Utensils } from 'lucide-react'
 import { api } from '../lib/api'
+import { MorphText } from './motion'
+import { saveLabel, useBusyPhase } from '../lib/motion'
 
 export const PERSONS = ['michael', 'rachel']
 export const PERSON_NAMES = { michael: 'Michael', rachel: 'Rachel' }
@@ -84,6 +86,7 @@ export function PersonSheet({ weekStart, day, slot, title, entry, recipes, onClo
   const [stock, setStock] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  const savePhase = useBusyPhase(busy, !!error)
   const needsStock = PERSONS.some(p => choices[p].soort === 'vriezer')
 
   useEffect(() => {
@@ -185,7 +188,7 @@ export function PersonSheet({ weekStart, day, slot, title, entry, recipes, onClo
         {error && <p className="text-sm text-red-600 mb-2">{error}</p>}
         <button onClick={save} disabled={busy}
           className="w-full bg-green-600 text-white py-2.5 rounded-xl text-sm font-medium disabled:opacity-50">
-          Opslaan
+          <MorphText text={saveLabel(savePhase)} />
         </button>
       </div>
     </div>

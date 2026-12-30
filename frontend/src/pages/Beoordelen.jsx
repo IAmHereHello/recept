@@ -4,7 +4,9 @@ import { api } from '../lib/api'
 import { getUser } from '../lib/user'
 import { StarRating } from '../components/StarRating'
 import { QuickRatingCard } from '../components/QuickRating'
-import { Loader2, Utensils, Check } from 'lucide-react'
+import { Utensils, Check } from 'lucide-react'
+import { MorphText, Spinner } from '../components/motion'
+import { saveLabel, useBusyPhase } from '../lib/motion'
 
 const SLOT_LABEL = { ontbijt: 'ontbijt', lunch: 'lunch', diner: 'diner', snack: 'snack' }
 
@@ -22,6 +24,7 @@ export function Beoordelen() {
   const [choice, setChoice] = useState({}) // id -> stars | 'niet'
   const [result, setResult] = useState({}) // id -> text after saving
   const [saving, setSaving] = useState(false)
+  const savePhase = useBusyPhase(saving, !!error)
 
   useEffect(() => {
     if (!persoon) return
@@ -129,8 +132,8 @@ export function Beoordelen() {
           disabled={!ready || saving}
           className="w-full mt-4 bg-green-600 text-white py-3 rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2"
         >
-          {saving && <Loader2 size={14} className="animate-spin" />}
-          Opslaan
+          {saving && <Spinner size={14} />}
+          <MorphText text={saveLabel(savePhase)} />
         </button>
       )}
       {items.length > 0 && open.length === 0 && (

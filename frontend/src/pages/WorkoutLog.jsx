@@ -9,6 +9,7 @@ import { InlineConfirm } from '../components/InlineConfirm'
 import {
   ArrowLeft, Check, Minus, Plus, Repeat, Info, PlayCircle, Timer, ThumbsUp, ThumbsDown, Trash2, Bike, Trophy,
 } from 'lucide-react'
+import { RingCheck } from '../components/motion'
 
 // Live workout log. Every change is saved on the server right away, so the
 // workout stays open when the app is closed or the phone locks. The same page
@@ -425,8 +426,8 @@ function StrengthCard({ part, open, person, onChangeSet, onToggleSet, onSwitch, 
                   onType={t => { const v = parseInt(t, 10); if (Number.isFinite(v)) onChangeSet(set, 'herhalingen', Math.max(0, Math.min(100, v))) }}
                 />
                 <button onClick={() => onToggleSet(set)} aria-pressed={set.afgevinkt} aria-label={`Set ${set.set} afvinken`}
-                  className={`ml-auto w-14 h-12 rounded-xl flex items-center justify-center border-2 transition ${set.afgevinkt ? 'bg-green-600 border-green-600 text-white' : 'border-gray-300 text-gray-300 active:bg-gray-100'}`}>
-                  <Check size={26} strokeWidth={3} />
+                  className="ml-auto w-14 h-12 rounded-xl flex items-center justify-center active:bg-gray-100">
+                  <RingCheck on={set.afgevinkt} size={38} />
                 </button>
               </div>
             </div>
@@ -487,8 +488,8 @@ function CardioCard({ part, open, onChange }) {
             <span className="text-[10px] text-gray-400 leading-none">km (optie)</span>
           </label>
           <button onClick={() => onChange({ afgevinkt: !part.afgevinkt })} aria-pressed={part.afgevinkt} aria-label={`${part.naam} afvinken`}
-            className={`ml-auto w-14 h-12 rounded-xl flex items-center justify-center border-2 transition ${part.afgevinkt ? 'bg-green-600 border-green-600 text-white' : 'border-gray-300 text-gray-300 active:bg-gray-100'}`}>
-            <Check size={26} strokeWidth={3} />
+            className="ml-auto w-14 h-12 rounded-xl flex items-center justify-center active:bg-gray-100">
+            <RingCheck on={part.afgevinkt} size={38} />
           </button>
         </div>
       ) : (

@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Nav } from './components/Nav'
 import { ReviewGate } from './components/ReviewGate'
 import { ActiveSessionBanner } from './components/ActiveSessionBanner'
+import { EdgeGlow } from './components/motion'
 import { CookingSessionRejoin } from './components/CookingSessionRejoin'
 import { PersistentTimerBar } from './components/PersistentTimerBar'
 import { Home } from './pages/Home'
@@ -70,6 +71,7 @@ export default function App() {
       <ActiveSessionBanner />
       <CookingSessionRejoin />
       <PersistentTimerBar />
+      <EdgeGlow />
     </BrowserRouter>
   )
 }

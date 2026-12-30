@@ -52,7 +52,7 @@ export function PersistentTimerBar() {
             <button
               key={s.session_id}
               onClick={() => navigate(`/recipes/${s.recipe_id}/cook?session=${s.session_id}`)}
-              className="pointer-events-auto w-full flex items-center justify-between gap-2 bg-gray-900/90 text-white text-xs font-medium px-3 py-2 rounded-xl shadow-lg"
+              className="pop-in pointer-events-auto w-full flex items-center justify-between gap-2 bg-gray-900/90 text-white text-xs font-medium px-3 py-2 rounded-xl shadow-lg"
             >
               <span className="flex items-center gap-1.5 truncate">
                 <ChefHat size={14} className="shrink-0" /> {s.recipe_name}
